@@ -14,7 +14,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog, font as tkfont
 from adb_helper import run_adb_cmd, run_adb_binary, get_adb_devices, start_adb_stream
 from os_features import OSFeaturesHandler
 
-APP_TITLE = "Android Remote Control Center — Full Hardware & OS Monitor"
+APP_TITLE = "DROIDPULSE STUDIO"
 
 THEMES = {
     "light": {
@@ -278,7 +278,7 @@ class RemoteControlApp:
 
         self.os_handler = OSFeaturesHandler(self.run_adb)
         self.device = tk.StringVar()
-        self.status = tk.StringVar(value="Panduan Pemula: Sambungkan HP via USB, aktifkan USB Debugging, lalu klik 'Refresh Perangkat'.")
+        self.status = tk.StringVar(value="Petunjuk: Sambungkan HP via USB, aktifkan USB Debugging, lalu klik 'Refresh Perangkat'.")
         self.minutes = tk.StringVar(value="30")
         self.timer_running = False
         self.timer_start = None
@@ -535,7 +535,7 @@ class RemoteControlApp:
         top_bar = ttk.Frame(self.root, padding=10)
         top_bar.pack(fill="x", side="top")
 
-        ttk.Label(top_bar, text="📱 Android Remote Control Center", font=("DejaVu Sans", 13, "bold")).pack(side="left")
+        ttk.Label(top_bar, text="DroidPulse Studio", font=("DejaVu Sans", 13, "bold")).pack(side="left")
 
         dev_frame = ttk.Frame(top_bar)
         dev_frame.pack(side="right")
@@ -629,7 +629,7 @@ class RemoteControlApp:
         self.switch_page("Dashboard")
         
     def _add_info_box(self, parent, title, desc):
-        box = ttk.LabelFrame(parent, text=f"💡 Panduan Pemula: {title}", padding=8)
+        box = ttk.LabelFrame(parent, text=f"💡 Petunjuk: {title}", padding=8)
         box.pack(fill="x", pady=(0, 8))
         lbl = ttk.Label(box, text=desc, font=("DejaVu Sans", 9), style="Card.TLabel", justify="left")
         lbl.pack(anchor="w", fill="x")
