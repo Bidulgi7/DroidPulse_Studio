@@ -21,6 +21,7 @@ THEMES = {
         "bg": "#F3F6FC",
         "card_bg": "#FFFFFF",
         "sidebar_bg": "#E6ECF5",
+        "hover_nav": "#D5DFEC",  
         "active_nav": "#CBD5E1",
         "fg": "#1E293B",
         "muted": "#64748B",
@@ -33,6 +34,7 @@ THEMES = {
         "bg": "#1E1E1E",
         "card_bg": "#2A2A2D",
         "sidebar_bg": "#242426",
+        "hover_nav": "#323236",
         "active_nav": "#3A3A3F",
         "fg": "#F1F5F9",
         "muted": "#94A3B8",
@@ -128,7 +130,7 @@ class AreaSparkline(tk.Canvas):
                 text=time_lbl,
                 anchor="center",
                 fill=self.muted_color,
-                font=("DejaVu Sans", 8),
+                font=("DejaVu Sans", 9),
             )
 
         # Header judul, nilai saat ini, dan statistik Min / Avg / Max
@@ -153,7 +155,7 @@ class AreaSparkline(tk.Canvas):
             text=stats_right,
             anchor="e",
             fill=self.muted_color,
-            font=("DejaVu Sans", 9),
+            font=("DejaVu Sans", 8),
         )
 
         # Hitung koordinat titik grafik presisi (tanpa distort spline)
@@ -420,19 +422,124 @@ class RemoteControlApp:
         self.current_theme = mode
         t = THEMES[mode]
         self.root.configure(bg=t["bg"])
+
+        # 1. Konfigurasi Dasar Frame, Label & Checkbutton
         self.style.configure("TFrame", background=t["bg"])
         self.style.configure("Sidebar.TFrame", background=t["sidebar_bg"])
         self.style.configure("TLabelframe", background=t["card_bg"], foreground=t["fg"])
-        self.style.configure("TLabelframe.Label", background=t["card_bg"], foreground=t["accent"], font=("DejaVu Sans", 9, "bold"))
-        self.style.configure("TLabel", background=t["bg"], foreground=t["fg"])
-        self.style.configure("Card.TLabel", background=t["card_bg"], foreground=t["fg"])
-        self.style.configure("Side.TLabel", background=t["sidebar_bg"], foreground=t["fg"])
-        self.style.configure("TCheckbutton", background=t["card_bg"], foreground=t["fg"])
-        self.style.configure("Treeview", background=t["card_bg"], foreground=t["fg"], fieldbackground=t["card_bg"], rowheight=32)
-        self.style.configure("Treeview.Heading", background=t["sidebar_bg"], foreground=t["fg"], font=("DejaVu Sans", 9, "bold"))
+        self.style.configure("TLabelframe.Label", background=t["card_bg"], foreground=t["fg"], font=("DejaVu Sans", 11, "bold"))
+        self.style.configure("TLabel", background=t["bg"], foreground=t["fg"], font=("DejaVu Sans", 11))
+        self.style.configure("Card.TLabel", background=t["card_bg"], foreground=t["fg"], font=("DejaVu Sans", 10))
+        self.style.configure("TCheckbutton", background=t["card_bg"], foreground=t["fg"], font=("DejaVu Sans", 11))
 
+        # 2. Styling Semua Button (Besar, Tegas & Modern)
+        btn_bg = "#334155" if mode == "dark" else "#E2E8F0"
+        btn_hover = "#475569" if mode == "dark" else "#CBD5E1"
+        btn_border = "#475569" if mode == "dark" else "#94A3B8"
+        accent_hover = "#3B82F6" if mode == "dark" else "#1D4ED8"
+
+        # Default untuk seluruh ttk.Button di semua halaman
+        self.style.configure(
+            "TButton",
+            background=btn_bg,
+            foreground=t["fg"],
+            bordercolor=btn_border,
+            lightcolor=btn_bg,
+            darkcolor=btn_bg,
+            borderwidth=1,
+            relief="flat",
+            padding=(16, 10),
+            font=("DejaVu Sans", 10, "bold"),
+        )
+        self.style.map(
+            "TButton",
+            background=[("active", btn_hover), ("pressed", t["accent"])],
+            foreground=[("pressed", "#FFFFFF")],
+            bordercolor=[("active", t["accent"])],
+        )
+
+        # Variasi tombol berwarna 
+        btn_styles = [
+            ("Action.TButton", btn_bg, t["fg"], btn_hover),
+            ("Accent.TButton", t["accent"], "#0F172A" if mode == "dark" else "#FFFFFF", accent_hover),
+        ]
+        for s_name, bg_c, fg_c, act_c in btn_styles:
+            self.style.configure(
+                s_name,
+                background=bg_c,
+                foreground=fg_c,
+                borderwidth=0,
+                padding=(16, 10),
+                font=("DejaVu Sans", 10, "bold"),
+            )
+            self.style.map(s_name, background=[("active", act_c)], foreground=[("active", "#FFFFFF")])
+
+        # 3. Kotak Input (Entry) & Dropdown (Combobox)
+        self.style.configure(
+            "TEntry",
+            fieldbackground=t["card_bg"],
+            foreground=t["fg"],
+            insertcolor=t["fg"],
+            borderwidth=1,
+            padding=6,
+            font=("DejaVu Sans", 11),
+        )
+        self.style.configure(
+            "TCombobox",
+            fieldbackground=t["card_bg"],
+            background=btn_bg,
+            foreground=t["fg"],
+            arrowcolor=t["fg"],
+            borderwidth=1,
+            padding=6,
+            font=("DejaVu Sans", 10),
+        )
+        self.style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", t["card_bg"]), ("disabled", t["sidebar_bg"])],
+            foreground=[("readonly", t["fg"]), ("disabled", t["muted"])],
+            selectbackground=[("readonly", t["card_bg"])],
+            selectforeground=[("readonly", t["fg"])],
+        )
+
+        self.root.option_add("*TCombobox*Listbox.background", t["card_bg"])
+        self.root.option_add("*TCombobox*Listbox.foreground", t["fg"])
+        self.root.option_add("*TCombobox*Listbox.selectBackground", t["accent"])
+        self.root.option_add("*TCombobox*Listbox.selectForeground", "#FFFFFF")
+
+        # 4. Tabel (Treeview)
+        self.style.configure(
+            "Treeview",
+            background=t["card_bg"],
+            foreground=t["fg"],
+            fieldbackground=t["card_bg"],
+            borderwidth=0,
+            rowheight=34,
+            font=("DejaVu Sans", 9),
+        )
+        self.style.map(
+            "Treeview",
+            background=[("selected", t["accent"])],
+            foreground=[("selected", "#0F172A" if mode == "dark" else "#FFFFFF")],
+        )
+        self.style.configure(
+            "Treeview.Heading",
+            background=t["sidebar_bg"],
+            foreground=t["fg"],
+            borderwidth=0,
+            padding=(8, 8),
+            font=("DejaVu Sans", 9, "bold"),
+        )
+
+        # 5. Update Sidebar, KPI Cards, Grafik & Terminal
         if hasattr(self, "sidebar_frame"):
             self.sidebar_frame.configure(bg=t["sidebar_bg"])
+
+        if hasattr(self, "kpi_widgets"):
+            for card, title_lbl, val_lbl in self.kpi_widgets:
+                card.configure(bg=t["card_bg"])
+                title_lbl.configure(bg=t["card_bg"])
+                val_lbl.configure(bg=t["card_bg"], fg=t["fg"])
 
         for sf in self.pages.values():
             if hasattr(sf, "canvas"):
@@ -464,21 +571,40 @@ class RemoteControlApp:
         if hasattr(self, "net_ul_sparkline"):
             self.net_ul_sparkline.apply_theme(t, custom_fill=fill_map.get("net"))
 
-        for box_name in ("logcat_text", "macro_output_box", "raw_mem_box"):
+        if hasattr(self, "logcat_text"):
+            self.logcat_text.configure(bg=t["term_bg"], fg=t["term_fg"], insertbackground=t["term_fg"])
+        for box_name in ("macro_output_box", "raw_mem_box"):
             if hasattr(self, box_name):
-                fg_col = t["term_fg"] if box_name == "logcat_text" else t["fg"]
-                getattr(self, box_name).configure(bg=t["term_bg"], fg=fg_col)
+                getattr(self, box_name).configure(bg=t["card_bg"], fg=t["fg"], insertbackground=t["fg"])
 
         self._highlight_active_nav()
+
+    def _on_nav_hover(self, btn, key, entering):
+        t = THEMES[self.current_theme]
+        if getattr(self, "active_page", "") == key:
+            btn.configure(bg=t["active_nav"], activebackground=t["active_nav"])
+            return
+        hover_col = t["hover_nav"] if entering else t["sidebar_bg"]
+        btn.configure(bg=hover_col, activebackground=hover_col, activeforeground=t["fg"])
 
     def _highlight_active_nav(self):
         t = THEMES[self.current_theme]
         active = getattr(self, "active_page", "Dashboard")
         for key, btn in self.nav_buttons.items():
             if key == active:
-                btn.configure(bg=t["active_nav"], fg=t["accent"])
+                btn.configure(
+                    bg=t["active_nav"],
+                    fg=t["accent"],
+                    activebackground=t["active_nav"],
+                    activeforeground=t["accent"],
+                )
             else:
-                btn.configure(bg=t["sidebar_bg"], fg=t["fg"])
+                btn.configure(
+                    bg=t["sidebar_bg"],
+                    fg=t["fg"],
+                    activebackground=t["hover_nav"],
+                    activeforeground=t["fg"],
+                )
 
     def extract_app_name(self, raw_app_str):
         """Menerjemahkan nama package menjadi nama aplikasi yang mudah dikenali."""
@@ -535,7 +661,7 @@ class RemoteControlApp:
         top_bar = ttk.Frame(self.root, padding=10)
         top_bar.pack(fill="x", side="top")
 
-        ttk.Label(top_bar, text="DroidPulse Studio", font=("DejaVu Sans", 13, "bold")).pack(side="left")
+        ttk.Label(top_bar, text="DroidPulse Studio", font=("DejaVu Sans", 18, "bold")).pack(side="left")
 
         dev_frame = ttk.Frame(top_bar)
         dev_frame.pack(side="right")
@@ -548,7 +674,7 @@ class RemoteControlApp:
 
         status_bar = ttk.Frame(self.root, padding=6)
         status_bar.pack(fill="x", side="bottom")
-        ttk.Label(status_bar, textvariable=self.status, font=("DejaVu Sans", 9, "italic")).pack(side="left")
+        ttk.Label(status_bar, textvariable=self.status, font=("DejaVu Sans", 10, "italic")).pack(side="left")
 
         main_container = ttk.Frame(self.root)
         main_container.pack(fill="both", expand=True, padx=8, pady=8)
@@ -558,12 +684,12 @@ class RemoteControlApp:
         sidebar.pack(side="left", fill="y", padx=(0, 8))
         self.sidebar_frame = sidebar
 
-        ttk.Label(sidebar, text="MENU RESOURCE & KONTROL", font=("DejaVu Sans", 8, "bold"), style="Side.TLabel").pack(anchor="w", padx=10, pady=(8, 4))
+        ttk.Label(sidebar, text="MENU RESOURCE & KONTROL", font=("DejaVu Sans", 12, "bold"), style="Side.TLabel").pack(anchor="w", padx=12, pady=(10, 6))
 
         menu_items = [
+            ("🧠 Processor & Spesifikasi", "Dashboard"),
             ("📦 Apps & Kontrol", "Aplikasi & Paket"),
             ("⚡ Processes (PM RT)", "PM RT (Proses & CPU)"),
-            ("🧠 Processor & Spesifikasi", "Dashboard"),
             ("💾 Memory (RAM & Swap)", "Manajemen Memori"),
             ("🎮 GPU & Layar", "GPU & Grafik"),
             ("💿 Storage & File HP", "Storage & File HP"),
@@ -576,17 +702,20 @@ class RemoteControlApp:
         for label, key in menu_items:
             btn = tk.Button(
                 sidebar,
-                text=label,
+                text=f"  {label}",
                 anchor="w",
-                padx=10,
-                pady=6,
+                padx=12,
+                pady=10,
                 bd=0,
                 relief="flat",
-                font=("DejaVu Sans", 9, "bold"),
+                highlightthickness=0,
+                font=("DejaVu Sans", 11, "bold"),
                 cursor="hand2",
                 command=lambda k=key: self.switch_page(k),
             )
-            btn.pack(fill="x", padx=5, pady=1)
+            btn.pack(fill="x", padx=8, pady=2)
+            btn.bind("<Enter>", lambda e, b=btn, k=key: self._on_nav_hover(b, k, True))
+            btn.bind("<Leave>", lambda e, b=btn, k=key: self._on_nav_hover(b, k, False))
             self.nav_buttons[key] = btn
             
         content_area = ttk.Frame(main_container)
@@ -629,25 +758,55 @@ class RemoteControlApp:
         self.switch_page("Dashboard")
         
     def _add_info_box(self, parent, title, desc):
-        box = ttk.LabelFrame(parent, text=f"💡 Petunjuk: {title}", padding=8)
-        box.pack(fill="x", pady=(0, 8))
-        lbl = ttk.Label(box, text=desc, font=("DejaVu Sans", 9), style="Card.TLabel", justify="left")
+        box = ttk.LabelFrame(parent, text=f"💡 Petunjuk: {title}", padding=10)
+        box.pack(fill="x", pady=(0, 12))
+        lbl = ttk.Label(box, text=desc, font=("DejaVu Sans", 10), style="Card.TLabel", justify="left")
         lbl.pack(anchor="w", fill="x")
-        # Otomatis sesuaikan wraplength saat lebar box berubah
         box.bind("<Configure>", lambda e, l=lbl: l.configure(wraplength=max(320, e.width - 28)))
 
     def _add_properties_card(self, parent, title, rows):
-        card = ttk.LabelFrame(parent, text=title, padding=8)
-        card.pack(fill="x", pady=5)
+        card = ttk.LabelFrame(parent, text=title, padding=10)
+        card.pack(fill="x", pady=12)
         card.columnconfigure(1, weight=1)
         for idx, (lbl, var) in enumerate(rows):
-            # Hapus parameter width=... agar lebar kolom menyesuaikan panjang kalimat label
             ttk.Label(
-                card, text=lbl, font=("DejaVu Sans", 9, "bold"), style="Card.TLabel"
-            ).grid(row=idx, column=0, sticky="w", pady=2, padx=(0, 14))
+                card, text=lbl, font=("DejaVu Sans", 10, "bold"), style="Card.TLabel"
+            ).grid(row=idx, column=0, sticky="w", pady=3, padx=(0, 16))
             ttk.Label(
-                card, textvariable=var, font=("DejaVu Sans", 9), style="Card.TLabel"
-            ).grid(row=idx, column=1, sticky="ew", pady=2)
+                card, textvariable=var, font=("DejaVu Sans", 10), style="Card.TLabel"
+            ).grid(row=idx, column=1, sticky="ew", pady=3)
+                
+    def _add_kpi_cards(self, parent):
+        self.kpi_widgets = []
+        strip = ttk.Frame(parent)
+        strip.pack(fill="x", pady=(0, 14))
+        cards_info = [
+            ("🧠 BEBAN CPU", self.dashboard_cpu_freq, "#3B82F6"),
+            ("💾 MEMORI RAM", self.dashboard_ram, "#C084FC"),
+            ("🔋 BATERAI", self.dashboard_battery_level, "#4ADE80"),
+            ("🌡️ SUHU BATERAI", self.dashboard_battery_temp, "#FB923C"),
+        ]
+        for idx, (title, var, accent_col) in enumerate(cards_info):
+            card = tk.Frame(
+                strip,
+                bg=THEMES[self.current_theme]["card_bg"],
+                highlightbackground=accent_col,
+                highlightthickness=1,
+                padx=16,
+                pady=12,
+            )
+            card.pack(side="left", fill="x", expand=True, padx=(0 if idx == 0 else 12, 0))
+            title_lbl = tk.Label(
+                card, text=title, font=("DejaVu Sans", 10, "bold"),
+                bg=THEMES[self.current_theme]["card_bg"], fg=accent_col
+            )
+            title_lbl.pack(anchor="w")
+            val_lbl = tk.Label(
+                card, textvariable=var, font=("DejaVu Sans", 13, "bold"),
+                bg=THEMES[self.current_theme]["card_bg"], fg=THEMES[self.current_theme]["fg"]
+            )
+            val_lbl.pack(anchor="w", pady=(5, 0))
+            self.kpi_widgets.append((card, title_lbl, val_lbl))
             
     def _fit_tree_to_width(self, tree, weights=None, min_w=48):
         """Membagi lebar seluruh kolom agar mengisi penuh lebar tabel & tetap adjustable."""
@@ -692,9 +851,10 @@ class RemoteControlApp:
             "Processor & Spesifikasi Lengkap Perangkat",
             "Menampilkan grafik beban kerja prosesor (CPU) secara real-time beserta seluruh identitas hardware dan sistem operasi HP yang sudah diterjemahkan ke bahasa yang mudah dipahami."
         )
+        self._add_kpi_cards(parent)
         self.cpu_sparkline = AreaSparkline(
-            parent, title="Processor Usage", subtitle="Beban CPU Real-Time",
-            line_color="#3B82F6", fill_color="#1D3557", unit="%", height=500    
+            parent, title="Processor Usage", subtitle="",
+            line_color="#3B82F6", fill_color="#1D3557", unit="%", height=700    
         )
         self.cpu_sparkline.pack(fill="x", pady=(0, 8))
 
@@ -723,10 +883,10 @@ class RemoteControlApp:
             "RAM adalah ruang kerja sementara HP. Klik salah satu aplikasi di daftar bawah untuk melihat rincian penggunaan RAM-nya dalam satuan MB yang mudah dibaca, lalu Anda bisa langsung menutup paksa atau membersihkan sampahnya."
         )
         self.mem_sparkline = AreaSparkline(
-            parent, title="Memory Usage", subtitle="Pemakaian RAM Fisik",
-            line_color="#C084FC", fill_color="#4A1D42", unit="%", height=500
+            parent, title="Memory Usage", subtitle="",
+            line_color="#C084FC", fill_color="#4A1D42", unit="%", height=400
         )
-        self.mem_sparkline.pack(fill="x", pady=(0, 8))
+        self.mem_sparkline.pack(fill="x", pady=(0, 10))
 
         self._add_properties_card(parent, "💾 Rincian Kapasitas Memori HP", [
             ("RAM Terpakai / Total:", self.dashboard_ram),
@@ -735,43 +895,152 @@ class RemoteControlApp:
             ("Swap / ZRAM (Memori Virtual):", self.dashboard_swap),
         ])
 
-        mem_top = ttk.Frame(parent)
-        mem_top.pack(fill="x", pady=4)
-        ttk.Button(mem_top, text="🔄 Muat Daftar Aplikasi", command=self.load_memory_packages_list).pack(side="left")
-        ttk.Button(mem_top, text="📊 Analisis RAM Aplikasi Terpilih", command=self.load_memory_details_for_selected).pack(side="left", padx=6)
-        ttk.Button(mem_top, text="🛑 Tutup Paksa Aplikasi Ini", command=self.force_stop_from_mem_tab).pack(side="left", padx=4)
-        ttk.Button(mem_top, text="🧹 Bersihkan Sampah Cache", command=self.clean_system_cache).pack(side="left", padx=4)
+        # Kartu Kontrol RAM & Aplikasi (Grid 4 Kolom Simetris Penuh)
+        mem_ctrl = ttk.LabelFrame(parent, text="⚡ Kontrol & Analisis Memori Aplikasi", padding=12)
+        mem_ctrl.pack(fill="x", pady=(4, 10))
+        for c in range(4):
+            mem_ctrl.columnconfigure(c, weight=1, uniform="mem_btn_col")
 
+        mem_buttons = [
+            (0, "🔄 Muat Daftar Aplikasi", "Action.TButton", self.load_memory_packages_list),
+            (1, "📊 Analisis RAM Terpilih", "Primary.TButton", self.load_memory_details_for_selected),
+            (2, "🛑 Tutup Paksa Aplikasi", "Danger.TButton", self.force_stop_from_mem_tab),
+            (3, "🧹 Bersihkan Sampah Cache", "Success.TButton", self.clean_system_cache),
+        ]
+        for c_idx, txt, st, cmd in mem_buttons:
+            ttk.Button(mem_ctrl, text=txt, style=st, command=cmd).grid(
+                row=0,
+                column=c_idx,
+                sticky="ew",
+                padx=(0 if c_idx == 0 else 6, 0),
+            )
+
+        # Split Panel Kiri (35%) & Kanan (65%)
         mem_split = ttk.Frame(parent)
-        mem_split.pack(fill="both", expand=True, pady=6)
+        mem_split.pack(fill="both", expand=True, pady=4)
+        mem_split.columnconfigure(0, weight=35, uniform="mem_split_col")
+        mem_split.columnconfigure(1, weight=65, uniform="mem_split_col")
+        mem_split.rowconfigure(0, weight=1)
 
-        self.mem_tree = ttk.Treeview(mem_split, columns=("Nama Aplikasi", "Package"), show="headings", height=13)
+        # --- PANEL KIRI: Daftar Aplikasi dengan Horizontal Scrollbar Aktif ---
+        left_mem = ttk.Frame(mem_split)
+        left_mem.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        left_mem.grid_propagate(False)
+        left_mem.rowconfigure(0, weight=1)
+        left_mem.columnconfigure(0, weight=1)
+
+        mem_left_canvas = tk.Canvas(
+            left_mem,
+            borderwidth=0,
+            highlightthickness=0,
+            bg=THEMES[self.current_theme]["card_bg"],
+        )
+        mem_left_canvas.grid(row=0, column=0, sticky="nsew")
+
+        mem_sy = ttk.Scrollbar(left_mem, orient="vertical")
+        mem_sx = ttk.Scrollbar(left_mem, orient="horizontal", command=mem_left_canvas.xview)
+        mem_left_canvas.configure(xscrollcommand=mem_sx.set)
+        mem_sy.grid(row=0, column=1, sticky="ns")
+        mem_sx.grid(row=1, column=0, sticky="ew")
+
+        self.mem_tree = ttk.Treeview(mem_left_canvas, columns=("Nama Aplikasi", "Package"), show="headings", height=13)
+        mem_sy.configure(command=self.mem_tree.yview)
+        self.mem_tree.configure(yscrollcommand=mem_sy.set)
+
         self.mem_tree.heading("Nama Aplikasi", text="Nama Aplikasi")
         self.mem_tree.heading("Package", text="Nama Paket Sistem")
-        self.mem_tree.column("Nama Aplikasi", width=150)
-        self.mem_tree.column("Package", width=170)
-        self.mem_tree.pack(side="left", fill="both", expand=True)
+        self.mem_tree.column("Nama Aplikasi", width=165, minwidth=60, anchor="w", stretch=True)
+        self.mem_tree.column("Package", width=360, minwidth=80, anchor="w", stretch=True)
 
+        mem_left_win = mem_left_canvas.create_window((0, 0), window=self.mem_tree, anchor="nw")
+
+        def _sync_mem_left(_event=None):
+            vw = max(mem_left_canvas.winfo_width(), 200)
+            vh = max(mem_left_canvas.winfo_height(), 150)
+            actual_w = sum(int(self.mem_tree.column(c, "width")) for c in ("Nama Aplikasi", "Package"))
+            tw = max(vw + 160, actual_w)
+            mem_left_canvas.itemconfig(mem_left_win, width=tw, height=vh)
+            mem_left_canvas.configure(scrollregion=(0, 0, tw, vh))
+
+        mem_left_canvas.bind("<Configure>", _sync_mem_left)
+        self.mem_tree.bind("<ButtonRelease-1>", lambda e: self.root.after(10, _sync_mem_left))
+        self.mem_tree.bind("<Left>", lambda e: mem_left_canvas.xview_scroll(-3, "units"))
+        self.mem_tree.bind("<Right>", lambda e: mem_left_canvas.xview_scroll(3, "units"))
+        self.mem_tree.bind("<Shift-Button-4>", lambda e: mem_left_canvas.xview_scroll(-3, "units"))
+        self.mem_tree.bind("<Shift-Button-5>", lambda e: mem_left_canvas.xview_scroll(3, "units"))
+        self.root.after(120, _sync_mem_left)
+
+        self.mem_tree.bind("<<TreeviewSelect>>", lambda e: self.load_memory_details_for_selected())
+
+        # --- PANEL KANAN: Tabel Komponen Memori dengan Horizontal Scrollbar Aktif + Raw Log ---
         right_mem = ttk.Frame(mem_split)
-        right_mem.pack(side="right", fill="both", expand=True, padx=(8, 0))
+        right_mem.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+        right_mem.rowconfigure(0, weight=3)
+        right_mem.rowconfigure(1, weight=2)
+        right_mem.columnconfigure(0, weight=1)
+
+        bd_wrap = ttk.Frame(right_mem)
+        bd_wrap.grid(row=0, column=0, sticky="nsew", pady=(0, 8))
+        bd_wrap.grid_propagate(False)
+        bd_wrap.rowconfigure(0, weight=1)
+        bd_wrap.columnconfigure(0, weight=1)
+
+        bd_canvas = tk.Canvas(
+            bd_wrap,
+            borderwidth=0,
+            highlightthickness=0,
+            bg=THEMES[self.current_theme]["card_bg"],
+        )
+        bd_canvas.grid(row=0, column=0, sticky="nsew")
+
+        bd_sy = ttk.Scrollbar(bd_wrap, orient="vertical")
+        bd_sx = ttk.Scrollbar(bd_wrap, orient="horizontal", command=bd_canvas.xview)
+        bd_canvas.configure(xscrollcommand=bd_sx.set)
+        bd_sy.grid(row=0, column=1, sticky="ns")
+        bd_sx.grid(row=1, column=0, sticky="ew")
 
         self.mem_breakdown_tree = ttk.Treeview(
-            right_mem,
+            bd_canvas,
             columns=("Komponen Memori", "Ukuran", "Penjelasan Pemula"),
             show="headings",
             height=8,
         )
+        bd_sy.configure(command=self.mem_breakdown_tree.yview)
+        self.mem_breakdown_tree.configure(yscrollcommand=bd_sy.set)
+
         self.mem_breakdown_tree.heading("Komponen Memori", text="Komponen Memori")
         self.mem_breakdown_tree.heading("Ukuran", text="Ukuran")
         self.mem_breakdown_tree.heading("Penjelasan Pemula", text="Penjelasan Sederhana")
-        self.mem_breakdown_tree.column("Komponen Memori", width=150)
-        self.mem_breakdown_tree.column("Ukuran", width=75, anchor="center")
-        self.mem_breakdown_tree.column("Penjelasan Pemula", width=230)
-        self.mem_breakdown_tree.pack(fill="both", expand=True)
-        
-        self.raw_mem_box = tk.Text(right_mem, wrap="word", font=("DejaVu Sans Mono", 8), height=5)
-        self.raw_mem_box.pack(fill="x", pady=(4, 0))
+        self.mem_breakdown_tree.column("Komponen Memori", width=190, minwidth=70, anchor="w", stretch=True)
+        self.mem_breakdown_tree.column("Ukuran", width=95, minwidth=55, anchor="center", stretch=True)
+        self.mem_breakdown_tree.column("Penjelasan Pemula", width=680, minwidth=150, anchor="w", stretch=True)
 
+        bd_win = bd_canvas.create_window((0, 0), window=self.mem_breakdown_tree, anchor="nw")
+
+        def _sync_mem_right(_event=None):
+            vw = max(bd_canvas.winfo_width(), 300)
+            vh = max(bd_canvas.winfo_height(), 150)
+            actual_w = sum(
+                int(self.mem_breakdown_tree.column(c, "width"))
+                for c in ("Komponen Memori", "Ukuran", "Penjelasan Pemula")
+            )
+            tw = max(vw + 250, actual_w)
+            bd_canvas.itemconfig(bd_win, width=tw, height=vh)
+            bd_canvas.configure(scrollregion=(0, 0, tw, vh))
+
+        bd_canvas.bind("<Configure>", _sync_mem_right)
+        self.mem_breakdown_tree.bind("<ButtonRelease-1>", lambda e: self.root.after(10, _sync_mem_right))
+        self.mem_breakdown_tree.bind("<Left>", lambda e: bd_canvas.xview_scroll(-3, "units"))
+        self.mem_breakdown_tree.bind("<Right>", lambda e: bd_canvas.xview_scroll(3, "units"))
+        self.mem_breakdown_tree.bind("<Shift-Button-4>", lambda e: bd_canvas.xview_scroll(-3, "units"))
+        self.mem_breakdown_tree.bind("<Shift-Button-5>", lambda e: bd_canvas.xview_scroll(3, "units"))
+        self.root.after(120, _sync_mem_right)
+
+        raw_card = ttk.LabelFrame(right_mem, text="📄 Raw Log Memori (dumpsys meminfo)", padding=6)
+        raw_card.grid(row=1, column=0, sticky="nsew")
+        self.raw_mem_box = tk.Text(raw_card, wrap="word", font=("DejaVu Sans Mono", 9), height=5, bd=0, highlightthickness=0)
+        self.raw_mem_box.pack(fill="both", expand=True)
+        self.raw_mem_box.insert("1.0", "Pilih salah satu aplikasi di tabel kiri untuk menampilkan rincian penggunaan RAM...")
     # =========================================================================
     # HALAMAN 3: GPU & SPESIFIKASI LAYAR
     # =========================================================================
@@ -782,8 +1051,8 @@ class RemoteControlApp:
             "GPU mengolah seluruh animasi layar dan grafis game. Di bawah ini juga ditampilkan resolusi piksel, ketajaman DPI, dan kecepatan refresh rate layar HP."
         )
         self.gpu_sparkline = AreaSparkline(
-            parent, title="GPU Activity", subtitle="Aktivitas Grafis",
-            line_color="#F87171", fill_color="#4A1E24", unit="%", height=500
+            parent, title="GPU Activity", subtitle="",
+            line_color="#F87171", fill_color="#4A1E24", unit="%", height=1000
         )
         self.gpu_sparkline.pack(fill="x", pady=(0, 8))
 
@@ -806,32 +1075,55 @@ class RemoteControlApp:
             "Memantau kapasitas ruang penyimpanan internal HP dan mengelola file/folder (/sdcard). Anda bisa menghapus file besar, memindahkan file ke laptop, atau membersihkan cache sampah."
         )
         self.drive_sparkline = AreaSparkline(
-            parent, title="Storage Usage", subtitle="Persentase Penyimpanan Terpakai",
-            line_color="#FB923C", fill_color="#4A3219", unit="%", height=500
+            parent, title="Storage Usage", subtitle="",
+            line_color="#FB923C", fill_color="#4A3219", unit="%", height=400
         )
-        self.drive_sparkline.pack(fill="x", pady=(0, 8))
+        self.drive_sparkline.pack(fill="x", pady=(0, 10))
 
         self._add_properties_card(parent, "💿 Properties Penyimpanan Internal", [
             ("Kapasitas Terpakai / Sisa:", self.dashboard_storage),
             ("Tipe Penyimpanan:", self.dashboard_storage_fs),
         ])
 
-        fm_top1 = ttk.Frame(parent)
-        fm_top1.pack(fill="x", pady=(4, 2))
-        ttk.Label(fm_top1, text="Folder HP:").pack(side="left")
-        ttk.Entry(fm_top1, textvariable=self.current_android_path, width=32).pack(side="left", padx=6)
-        ttk.Button(fm_top1, text="📂 Buka", command=self.load_android_files).pack(side="left", padx=2)
-        ttk.Button(fm_top1, text="⬆️ Naik", command=self.fm_go_up).pack(side="left", padx=2)
+        # Kartu Kontrol File Manager HP (Navigasi + 4 Tombol Simetris)
+        fm_ctrl = ttk.LabelFrame(parent, text="📁 Navigasi & Kontrol File Manager HP", padding=12)
+        fm_ctrl.pack(fill="x", pady=(4, 10))
+        for c in range(4):
+            fm_ctrl.columnconfigure(c, weight=1, uniform="fm_btn_col")
 
-        fm_top2 = ttk.Frame(parent)
-        fm_top2.pack(fill="x", pady=(2, 4))
-        ttk.Button(fm_top2, text="📤 Kirim File ke HP", command=self.push_file).pack(side="left", padx=(0, 4))
-        ttk.Button(fm_top2, text="📥 Tarik ke Laptop", command=self.pull_selected_android_file).pack(side="left", padx=2)
-        ttk.Button(fm_top2, text="🗑️ Hapus File", command=self.delete_selected_android_file).pack(side="left", padx=4)
-        ttk.Button(fm_top2, text="🧹 Bersihkan Sampah Cache", command=self.clean_system_cache).pack(side="left", padx=2)
-        
+        # Baris 1: Input Folder HP melebar penuh + Tombol Buka & Naik
+        path_wrap = ttk.Frame(fm_ctrl)
+        path_wrap.grid(row=0, column=0, columnspan=2, sticky="ew", padx=(0, 6))
+        ttk.Label(path_wrap, text="Folder HP:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").pack(side="left")
+        ttk.Entry(path_wrap, textvariable=self.current_android_path, font=("DejaVu Sans", 11)).pack(
+            side="left", fill="x", expand=True, padx=(8, 0), ipady=4
+        )
+
+        ttk.Button(
+            fm_ctrl, text="📂 Buka Folder", style="Primary.TButton", command=self.load_android_files
+        ).grid(row=0, column=2, sticky="ew", padx=(0, 6))
+        ttk.Button(
+            fm_ctrl, text="⬆️ Naik ke Atas", style="Action.TButton", command=self.fm_go_up
+        ).grid(row=0, column=3, sticky="ew")
+
+        # Baris 2: 4 Tombol Aksi Utama Simetris
+        fm_buttons = [
+            (0, "📤 Kirim File ke HP", "Primary.TButton", self.push_file),
+            (1, "📥 Tarik ke Laptop", "Success.TButton", self.pull_selected_android_file),
+            (2, "🗑️ Hapus File Terpilih", "Danger.TButton", self.delete_selected_android_file),
+            (3, "🧹 Bersihkan Sampah Cache", "Action.TButton", self.clean_system_cache),
+        ]
+        for c_idx, txt, st, cmd in fm_buttons:
+            ttk.Button(fm_ctrl, text=txt, style=st, command=cmd).grid(
+                row=1,
+                column=c_idx,
+                sticky="ew",
+                padx=(0 if c_idx == 0 else 6, 0),
+                pady=(10, 0),
+            )
+
         fm_box = ttk.Frame(parent)
-        fm_box.pack(fill="both", expand=True, pady=6)
+        fm_box.pack(fill="both", expand=True, pady=4)
         self.fm_tree = ttk.Treeview(
             fm_box,
             columns=("Tipe", "Nama File / Folder", "Ukuran", "Modifikasi", "Hak Akses"),
@@ -839,7 +1131,7 @@ class RemoteControlApp:
             selectmode="extended",
             height=14,
         )
-        for col, w in [("Tipe", 115), ("Nama File / Folder", 310), ("Ukuran", 90), ("Modifikasi", 150), ("Hak Akses", 110)]:
+        for col, w in [("Tipe", 120), ("Nama File / Folder", 320), ("Ukuran", 95), ("Modifikasi", 155), ("Hak Akses", 110)]:
             self.fm_tree.heading(col, text=col)
             self.fm_tree.column(col, width=w, anchor="w" if col == "Nama File / Folder" else "center")
         self.fm_tree.bind("<Double-1>", self.on_fm_double_click)
@@ -857,23 +1149,44 @@ class RemoteControlApp:
             "Monitor Internet, Operator Seluler, Wi-Fi & Uji Kecepatan Ping",
             "Mendeteksi jenis internet yang aktif (Paket Data Seluler maupun Wi-Fi), nama operator SIM/SSID, kekuatan sinyal, IP lokal, DNS, serta grafik kecepatan Download & Upload secara real-time."
         )
-        net_top = ttk.Frame(parent)
-        net_top.pack(fill="x", pady=4)
-        ttk.Button(net_top, text="📶 Nyalakan / Matikan Wi-Fi", command=self.toggle_wifi_connection).pack(side="left", padx=3)
-        ttk.Button(net_top, text="📡 Nyalakan / Matikan Paket Data", command=self.toggle_data_connection).pack(side="left", padx=3)
-        ttk.Button(net_top, text="🚀 Tes Ping Internet (8.8.8.8)", command=self.run_ping_test).pack(side="left", padx=6)
+
+        net_ctrl = ttk.LabelFrame(parent, text="⚡ Kontrol Koneksi & Uji Kecepatan Jaringan", padding=12)
+        net_ctrl.pack(fill="x", pady=(0, 10))
+        for c in range(3):
+            net_ctrl.columnconfigure(c, weight=1, uniform="net_btn_col")
+
+        ttk.Button(
+            net_ctrl,
+            text="📶 Nyalakan / Matikan Wi-Fi",
+            style="Action.TButton",
+            command=self.toggle_wifi_connection,
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 8))
+
+        ttk.Button(
+            net_ctrl,
+            text="📡 Nyalakan / Matikan Paket Data",
+            style="Action.TButton",
+            command=self.toggle_data_connection,
+        ).grid(row=0, column=1, sticky="ew", padx=4)
+
+        ttk.Button(
+            net_ctrl,
+            text="🚀 Tes Ping Internet (8.8.8.8)",
+            style="Primary.TButton",
+            command=self.run_ping_test,
+        ).grid(row=0, column=2, sticky="ew", padx=(8, 0))
 
         graphs_row = ttk.Frame(parent)
         graphs_row.pack(fill="x", pady=6)
         self.net_dl_sparkline = AreaSparkline(
-            graphs_row, title="Download Speed", subtitle="Kecepatan Terima Data",
-            line_color="#22D3EE", fill_color="#193E46", unit="KB/s", height=500
+            graphs_row, title="Download Speed", subtitle="",
+            line_color="#22D3EE", fill_color="#193E46", unit="KB/s", height=800
         )
         self.net_dl_sparkline.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
         self.net_ul_sparkline = AreaSparkline(
-            graphs_row, title="Upload Speed", subtitle="Kecepatan Kirim Data",
-            line_color="#38BDF8", fill_color="#172554", unit="KB/s", height=500
+            graphs_row, title="Upload Speed", subtitle="",
+            line_color="#38BDF8", fill_color="#172554", unit="KB/s", height=800
         )
         self.net_ul_sparkline.pack(side="right", fill="x", expand=True, padx=(6, 0))
 
@@ -900,29 +1213,43 @@ class RemoteControlApp:
             "Memantau kesehatan baterai, kapasitas mAh, arus pengisian/pengurasan, dan suhu perangkat. Anda dapat langsung mengaktifkan Mode Hemat Daya, meredupkan layar, mengunci, merestart, atau mematikan HP."
         )
         self.bat_sparkline = AreaSparkline(
-            parent, title="Battery Level", subtitle="Persentase Baterai",
-            line_color="#4ADE80", fill_color="#1B4332", unit="%", height=500
+            parent, title="Battery Level", subtitle="",
+            line_color="#4ADE80", fill_color="#1B4332", unit="%", height=700
         )
         self.bat_sparkline.pack(fill="x", pady=(0, 8))
 
-        ctrl_box = ttk.LabelFrame(parent, text="⚡ Kontrol Hemat Daya, Layar & Tombol Daya HP", padding=10)
-        ctrl_box.pack(fill="x", pady=6)
-        c1 = ttk.Frame(ctrl_box)
-        c1.pack(fill="x", pady=3)
-        ttk.Button(c1, text="🔋 Aktifkan Mode Hemat Daya", command=lambda: self.toggle_power_saver(True)).pack(side="left", padx=4)
-        ttk.Button(c1, text="⚡ Matikan Mode Hemat Daya", command=lambda: self.toggle_power_saver(False)).pack(side="left", padx=4)
-        ttk.Button(c1, text="🔅 Redupkan Layar (Hemat Baterai)", command=lambda: self.change_brightness(35)).pack(side="left", padx=4)
-        ttk.Button(c1, text="🔆 Layar Terang Normal", command=lambda: self.change_brightness(160)).pack(side="left", padx=4)
+        ctrl_box = ttk.LabelFrame(parent, text="⚡ Kontrol Hemat Daya, Layar & Tombol Daya HP", padding=12)
+        ctrl_box.pack(fill="x", pady=8)
 
-        c2 = ttk.Frame(ctrl_box)
-        c2.pack(fill="x", pady=(6, 2))
-        ttk.Button(c2, text="🔒 Kunci Layar HP", command=self.lock_screen).pack(side="left", padx=4)
-        ttk.Button(c2, text="💡 Bangunkan Layar", command=self.wake_screen).pack(side="left", padx=4)
-        ttk.Button(c2, text="🔄 Restart HP", command=lambda: self.power_device_action("reboot")).pack(side="left", padx=4)
-        ttk.Button(c2, text="🛑 Matikan HP (Shutdown)", command=lambda: self.power_device_action("shutdown")).pack(side="left", padx=4)
+        btn_grid = ttk.Frame(ctrl_box)
+        btn_grid.pack(fill="x")
+        for col_idx in range(4):
+            btn_grid.columnconfigure(col_idx, weight=1, uniform="bat_btn_col")
+
+        bat_buttons = [
+            # Baris 1: Penghematan Daya & Kecerahan Layar
+            (0, 0, "🔋 Mode Hemat Daya ON", "Success.TButton", lambda: self.toggle_power_saver(True)),
+            (0, 1, "⚡ Mode Hemat Daya OFF", "Action.TButton", lambda: self.toggle_power_saver(False)),
+            (0, 2, "🔅 Redupkan Layar (Hemat)", "Action.TButton", lambda: self.change_brightness(35)),
+            (0, 3, "🔆 Layar Terang Normal", "Primary.TButton", lambda: self.change_brightness(160)),
+            # Baris 2: Kontrol Layar & Daya Perangkat
+            (1, 0, "🔒 Kunci Layar HP", "Action.TButton", self.lock_screen),
+            (1, 1, "💡 Bangunkan Layar", "Primary.TButton", self.wake_screen),
+            (1, 2, "🔄 Restart HP", "Danger.TButton", lambda: self.power_device_action("reboot")),
+            (1, 3, "🛑 Matikan HP (Shutdown)", "Danger.TButton", lambda: self.power_device_action("shutdown")),
+        ]
+
+        for r_idx, c_idx, text, btn_style, cmd in bat_buttons:
+            ttk.Button(btn_grid, text=text, style=btn_style, command=cmd).grid(
+                row=r_idx,
+                column=c_idx,
+                sticky="ew",
+                padx=(0 if c_idx == 0 else 6, 0),
+                pady=(0 if r_idx == 0 else 8, 0),
+            )
 
         guard_row = ttk.Frame(ctrl_box)
-        guard_row.pack(fill="x", pady=(6, 0))
+        guard_row.pack(fill="x", pady=(10, 0))
         ttk.Checkbutton(
             guard_row,
             text="🔔 Aktifkan Peringatan Otomatis jika Suhu Baterai > 42.0°C (Thermal Guard)",
@@ -953,33 +1280,51 @@ class RemoteControlApp:
             "• Hapus Data Total: Mengembalikan aplikasi seperti baru diinstal.\n"
             "• Tidurkan (Hibernasi) / Paksa Berhenti: Menghentikan aplikasi yang berjalan diam-diam di latar belakang."
         )
+
+        # Baris Pencarian yang Melebar Penuh
         search_row = ttk.Frame(parent)
-        search_row.pack(fill="x", pady=(0, 6))
-        ttk.Label(search_row, text="🔍 Cari Aplikasi:").pack(side="left")
-        search_entry = ttk.Entry(search_row, textvariable=self.app_search_var, width=36)
-        search_entry.pack(side="left", padx=6)
+        search_row.pack(fill="x", pady=(0, 10))
+        ttk.Label(search_row, text="🔍 Cari Aplikasi:", font=("DejaVu Sans", 10, "bold")).pack(side="left")
+        search_entry = ttk.Entry(search_row, textvariable=self.app_search_var, font=("DejaVu Sans", 11))
+        search_entry.pack(side="left", fill="x", expand=True, padx=10, ipady=4)
         search_entry.bind("<KeyRelease>", lambda e: self.filter_apps_table())
-        ttk.Button(search_row, text="🔄 Muat Ulang Daftar", command=self.load_packages).pack(side="left", padx=4)
+        ttk.Button(
+            search_row, text="🔄 Muat Ulang Daftar", style="Primary.TButton", command=self.load_packages
+        ).pack(side="right")
 
-        b1 = ttk.Frame(parent)
-        b1.pack(fill="x", pady=(3, 2))
-        ttk.Button(b1, text="📦 Detail Paket", command=self.inspect_selected_package).pack(side="left", padx=(0, 4))
-        ttk.Button(b1, text="😴 Tidurkan (Hibernasi)", command=lambda: self.toggle_selected_app_hibernation(True)).pack(side="left", padx=4)
-        ttk.Button(b1, text="☀️ Bangunkan", command=lambda: self.toggle_selected_app_hibernation(False)).pack(side="left", padx=4)
-        ttk.Button(b1, text="🛑 Paksa Berhenti (End App)", command=self.force_stop_selected).pack(side="left", padx=4)
+        # Panel Grid 4 Kolom untuk Seluruh Tombol Aksi
+        ctrl_card = ttk.LabelFrame(parent, text="⚡ Kontrol Aplikasi Terpilih", padding=12)
+        ctrl_card.pack(fill="x", pady=(0, 10))
 
-        b2 = ttk.Frame(parent)
-        b2.pack(fill="x", pady=(2, 4))
-        ttk.Button(b2, text="🧹 Hapus Sampah (Cache)", command=self.clear_cache_selected).pack(side="left", padx=(0, 4))
-        ttk.Button(b2, text="🗑️ Hapus Data Total", command=self.clear_app_data_selected).pack(side="left", padx=4)
-        ttk.Button(b2, text="📲 Instal APK", command=self.install_apk).pack(side="left", padx=4)
-        
+        for col_idx in range(4):
+            ctrl_card.columnconfigure(col_idx, weight=1, uniform="app_btn_col")
+
+        buttons_grid = [
+            # (Baris, Kolom, Teks Tombol, Style Warna, Command)
+            (0, 0, "📦 Detail Paket", "Action.TButton", self.inspect_selected_package),
+            (0, 1, "😴 Tidurkan (Hibernasi)", "Action.TButton", lambda: self.toggle_selected_app_hibernation(True)),
+            (0, 2, "☀️ Bangunkan Aplikasi", "Success.TButton", lambda: self.toggle_selected_app_hibernation(False)),
+            (0, 3, "🛑 Paksa Berhenti", "Danger.TButton", self.force_stop_selected),
+            (1, 0, "🧹 Hapus Sampah (Cache)", "Action.TButton", self.clear_cache_selected),
+            (1, 1, "🗑️ Hapus Data Total", "Danger.TButton", self.clear_app_data_selected),
+            (1, 2, "📲 Instal APK Baru", "Primary.TButton", self.install_apk),
+        ]
+
+        for r_idx, c_idx, text, btn_style, cmd in buttons_grid:
+            ttk.Button(ctrl_card, text=text, style=btn_style, command=cmd).grid(
+                row=r_idx,
+                column=c_idx,
+                sticky="ew",
+                padx=(0 if c_idx == 0 else 6, 0),
+                pady=(0 if r_idx == 0 else 8, 0),
+            )
+
         self.app_tree = ttk.Treeview(
             parent,
             columns=("Nama Aplikasi", "Package Name", "Status Latar Belakang"),
             show="headings",
             selectmode="extended",
-            height=20,
+            height=18,
         )
         self.app_tree.heading("Nama Aplikasi", text="Nama Aplikasi")
         self.app_tree.heading("Package Name", text="Nama Paket Sistem")
@@ -998,58 +1343,120 @@ class RemoteControlApp:
             "Processes (PM RT Real-Time)",
             "Memantau seluruh proses aktif di kernel Linux HP. Gunakan kotak pencarian untuk menemukan proses tertentu dan hentikan proses yang memberatkan HP."
         )
-        p_top = ttk.Frame(parent)
-        p_top.pack(fill="x", pady=4)
-        ttk.Label(p_top, text="🔍 Filter Proses:").pack(side="left")
-        p_entry = ttk.Entry(p_top, textvariable=self.proc_search_var, width=28)
-        p_entry.pack(side="left", padx=6)
+        # Baris Pencarian Proses yang Melebar Penuh
+        search_row = ttk.Frame(parent)
+        search_row.pack(fill="x", pady=(0, 10))
+        ttk.Label(search_row, text="🔍 Filter Proses:", font=("DejaVu Sans", 10, "bold")).pack(side="left")
+        p_entry = ttk.Entry(search_row, textvariable=self.proc_search_var, font=("DejaVu Sans", 11))
+        p_entry.pack(side="left", fill="x", expand=True, padx=(10, 0), ipady=4)
         p_entry.bind("<KeyRelease>", lambda e: self._smart_update_proc_tree(self.last_raw_processes))
 
-        ttk.Button(p_top, text="🔄 Refresh Proses", command=self.load_processes).pack(side="left", padx=4)
-        ttk.Button(p_top, text="⚙️ Ubah Prioritas (Renice)", command=self.change_process_priority).pack(side="left", padx=4)
-        ttk.Button(p_top, text="🛑 End Process (Kill)", command=self.kill_selected_process).pack(side="left", padx=4)
+        # Kartu Kontrol Proses (Grid 3 Kolom Simetris Penuh)
+        proc_ctrl = ttk.LabelFrame(parent, text="⚡ Kontrol Proses Aktif", padding=12)
+        proc_ctrl.pack(fill="x", pady=(0, 10))
+        for c in range(3):
+            proc_ctrl.columnconfigure(c, weight=1, uniform="proc_btn_col")
 
-        tree_frame = ttk.Frame(parent)
+        ttk.Button(
+            proc_ctrl,
+            text="🔄 Refresh Proses",
+            style="Primary.TButton",
+            command=self.load_processes,
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 8))
+
+        ttk.Button(
+            proc_ctrl,
+            text="⚙️ Ubah Prioritas (Renice)",
+            style="Action.TButton",
+            command=self.change_process_priority,
+        ).grid(row=0, column=1, sticky="ew", padx=4)
+
+        ttk.Button(
+            proc_ctrl,
+            text="🛑 End Process (Kill)",
+            style="Danger.TButton",
+            command=self.kill_selected_process,
+        ).grid(row=0, column=2, sticky="ew", padx=(8, 0))
+
         tree_frame = ttk.Frame(parent)
         tree_frame.pack(fill="both", expand=True, pady=6)
-
-        cols = ("PID", "USER", "STATUS", "PR", "NI", "VIRT", "RES", "SHR", "CPU (%)", "MEM (%)", "TIME+", "Nama Aplikasi", "Perintah Asli")
-        col_weights = [55, 75, 115, 42, 42, 62, 62, 62, 68, 68, 72, 145, 220]
-
-        self.proc_tree = ttk.Treeview(tree_frame, columns=cols, show="headings", height=14)
-        for c in cols:
-            self.proc_tree.heading(c, text=c)
-            self.proc_tree.column(
-                c,
-                minwidth=38,
-                stretch=True,
-                anchor="w" if c in ("Nama Aplikasi", "Perintah Asli") else "center",
-            )
-
-        p_scroll_y = ttk.Scrollbar(tree_frame, orient="vertical", command=self.proc_tree.yview)
-        p_scroll_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.proc_tree.xview)
-        self.proc_tree.configure(yscrollcommand=p_scroll_y.set, xscrollcommand=p_scroll_x.set)
-
-        self.proc_tree.grid(row=0, column=0, sticky="nsew")
-        p_scroll_y.grid(row=0, column=1, sticky="ns")
-        p_scroll_x.grid(row=1, column=0, sticky="ew")
+        tree_frame.grid_propagate(False)  # Kunci bingkai agar tidak melampaui lebar jendela!
         tree_frame.rowconfigure(0, weight=1)
         tree_frame.columnconfigure(0, weight=1)
 
-        # Tandai jika user menggeser batas kolom secara manual dengan mouse
-        self.proc_user_adjusted = False
-        self.proc_tree.bind("<ButtonRelease-1>", lambda e: setattr(self, "proc_user_adjusted", True))
+        cols = (
+            "PID", "USER", "STATUS", "PR", "NI",
+            "VIRT", "RES", "SHR", "CPU (%)", "MEM (%)",
+            "TIME+", "Nama Aplikasi", "Perintah Asli"
+        )
+        col_widths = {
+            "PID": 75,
+            "USER": 120,
+            "STATUS": 195,
+            "PR": 60,
+            "NI": 60,
+            "VIRT": 85,
+            "RES": 85,
+            "SHR": 85,
+            "CPU (%)": 95,
+            "MEM (%)": 95,
+            "TIME+": 100,
+            "Nama Aplikasi": 240,
+            "Perintah Asli": 750,
+        }
 
-        # Sesuaikan lebar ke-13 kolom tepat di dalam batas kanan tree_frame setiap kali frame melebar
-        def _on_proc_frame_resize(event):
-            if not self.proc_user_adjusted and event.width > 200:
-                avail_w = event.width - 22  # Kurangi lebar scrollbar vertikal
-                total_w = sum(col_weights)
-                for col, w_ratio in zip(cols, col_weights):
-                    col_w = max(38, int((w_ratio / total_w) * avail_w))
-                    self.proc_tree.column(col, width=col_w, stretch=False)
+        h_canvas = tk.Canvas(
+            tree_frame,
+            borderwidth=0,
+            highlightthickness=0,
+            bg=THEMES[self.current_theme]["card_bg"],
+        )
+        h_canvas.grid(row=0, column=0, sticky="nsew")
 
-        tree_frame.bind("<Configure>", _on_proc_frame_resize)        
+        p_scroll_y = ttk.Scrollbar(tree_frame, orient="vertical")
+        p_scroll_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=h_canvas.xview)
+        h_canvas.configure(xscrollcommand=p_scroll_x.set)
+
+        p_scroll_y.grid(row=0, column=1, sticky="ns")
+        p_scroll_x.grid(row=1, column=0, sticky="ew")
+
+        self.proc_tree = ttk.Treeview(h_canvas, columns=cols, show="headings", height=16)
+        p_scroll_y.configure(command=self.proc_tree.yview)
+        self.proc_tree.configure(yscrollcommand=p_scroll_y.set)
+
+        for c in cols:
+            self.proc_tree.heading(c, text=c)
+            is_left = c in ("USER", "STATUS", "Nama Aplikasi", "Perintah Asli")
+            self.proc_tree.column(
+                c,
+                width=col_widths[c],
+                minwidth=50,
+                stretch=True,  # Semua kolom tetap stretch=True & bebas ditarik dengan mouse
+                anchor="w" if is_left else "center",
+            )
+
+        tree_win = h_canvas.create_window((0, 0), window=self.proc_tree, anchor="nw")
+
+        def _sync_proc_viewport(_event=None):
+            view_w = max(h_canvas.winfo_width(), 400)
+            view_h = max(h_canvas.winfo_height(), 200)
+            # Hitung total lebar aktual seluruh kolom saat ini (termasuk setelah ditarik user)
+            actual_cols_w = sum(int(self.proc_tree.column(col, "width")) for col in cols)
+            target_w = max(view_w + 350, actual_cols_w)
+            h_canvas.itemconfig(tree_win, width=target_w, height=view_h)
+            h_canvas.configure(scrollregion=(0, 0, target_w, view_h))
+
+        h_canvas.bind("<Configure>", _sync_proc_viewport)
+        self.proc_tree.bind("<ButtonRelease-1>", lambda e: self.root.after(10, _sync_proc_viewport))
+        self.root.after(120, _sync_proc_viewport)
+
+        # Scroll horizontal pakai Panah Kiri/Kanan atau Shift + Scroll Mouse
+        self.proc_tree.bind("<Left>", lambda e: h_canvas.xview_scroll(-3, "units"))
+        self.proc_tree.bind("<Right>", lambda e: h_canvas.xview_scroll(3, "units"))
+        self.proc_tree.bind("<Shift-Button-4>", lambda e: h_canvas.xview_scroll(-3, "units"))
+        self.proc_tree.bind("<Shift-Button-5>", lambda e: h_canvas.xview_scroll(3, "units"))
+        self.proc_tree.bind("<Shift-MouseWheel>", lambda e: h_canvas.xview_scroll(int(-1 * (e.delta / 120)), "units"))
+        
     # =========================================================================
     # HALAMAN 9: INTERAKSI 2 ARAH, SCREENSHOT, RECORD & CLIPBOARD
     # =========================================================================
@@ -1059,96 +1466,216 @@ class RemoteControlApp:
             "Interaksi 2 Arah, Screenshot, Rekam Layar & Clipboard",
             "Ambil screenshot/video layar HP ke laptop, kirim teks jarak jauh, tarik clipboard HP, pantau sentuhan layar, atau pasang timer kunci otomatis."
         )
-        media_box = ttk.LabelFrame(parent, text="📸 Screenshot & Rekam Layar ke Laptop", padding=10)
-        media_box.pack(fill="x", pady=6)
-        m_row = ttk.Frame(media_box)
-        m_row.pack(fill="x")
-        ttk.Button(m_row, text="📸 Ambil Screenshot", command=self.capture_instant_screenshot).pack(side="left", padx=4)
-        self.btn_record_screen = ttk.Button(m_row, text="🎥 Mulai Rekam Layar (MP4)", command=self.toggle_screen_recording)
-        self.btn_record_screen.pack(side="left", padx=4)
-        ttk.Button(m_row, text="📂 Buka Folder Hasil", command=self.open_capture_folder).pack(side="left", padx=4)
 
-        clip_box = ttk.LabelFrame(parent, text="📋 Clipboard 2 Arah & Kirim Teks Cepat", padding=10)
-        clip_box.pack(fill="x", pady=6)
-        c1 = ttk.Frame(clip_box)
-        c1.pack(fill="x", pady=2)
-        ttk.Label(c1, text="Teks ke HP:", style="Card.TLabel").pack(side="left")
-        ttk.Entry(c1, textvariable=self.remote_text_input, width=48).pack(side="left", padx=6)
-        ttk.Button(c1, text="⌨️ Ketik di HP", command=self.send_remote_keyboard_text).pack(side="left", padx=3)
-        ttk.Button(c1, text="📥 Tarik Clipboard HP", command=self.pull_device_clipboard).pack(side="left", padx=3)
+        # Card 1: Screenshot & Rekam Layar (Grid 3 Kolom Simetris)
+        media_box = ttk.LabelFrame(parent, text="📸 Screenshot & Rekam Layar ke Laptop", padding=16)
+        media_box.pack(fill="x", pady=12)
+        for c in range(3):
+            media_box.columnconfigure(c, weight=1, uniform="media_col")
 
-        c2 = ttk.Frame(clip_box)
-        c2.pack(fill="x", pady=2)
-        ttk.Label(c2, text="Isi Clipboard HP:", font=("DejaVu Sans", 9, "bold"), style="Card.TLabel").pack(side="left")
-        ttk.Label(c2, textvariable=self.clipboard_preview, style="Card.TLabel").pack(side="left", padx=6)
+        ttk.Button(
+            media_box, text="📸 Ambil Screenshot", style="Primary.TButton", command=self.capture_instant_screenshot
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 8))
 
-        hp_box = ttk.LabelFrame(parent, text="📱 Sensor & Sentuhan Layar HP", padding=10)
-        hp_box.pack(fill="x", pady=6)
-        for lbl, var in [
+        self.btn_record_screen = ttk.Button(
+            media_box, text="🎥 Mulai Rekam Layar (MP4)", style="Danger.TButton", command=self.toggle_screen_recording
+        )
+        self.btn_record_screen.grid(row=0, column=1, sticky="ew", padx=4)
+
+        ttk.Button(
+            media_box, text="📂 Buka Folder Hasil", style="Action.TButton", command=self.open_capture_folder
+        ).grid(row=0, column=2, sticky="ew", padx=(8, 0))
+
+        # Card 2: Clipboard & Kirim Teks (Grid Langsung di Dalam LabelFrame agar Background Menyatu)
+        clip_box = ttk.LabelFrame(parent, text="📋 Clipboard 2 Arah & Kirim Teks Cepat", padding=16)
+        clip_box.pack(fill="x", pady=12)
+        clip_box.columnconfigure(1, weight=1)
+
+        ttk.Label(clip_box, text="Teks ke HP:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 10)
+        )
+        ttk.Entry(clip_box, textvariable=self.remote_text_input, font=("DejaVu Sans", 11)).grid(
+            row=0, column=1, sticky="ew", padx=(0, 10), ipady=5
+        )
+        ttk.Button(
+            clip_box, text="⌨️ Ketik di HP", style="Primary.TButton", command=self.send_remote_keyboard_text
+        ).grid(row=0, column=2, sticky="ew", padx=(0, 8))
+        ttk.Button(
+            clip_box, text="📥 Tarik Clipboard HP", style="Success.TButton", command=self.pull_device_clipboard
+        ).grid(row=0, column=3, sticky="ew")
+
+        ttk.Label(clip_box, text="Isi Clipboard HP:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(12, 0), padx=(0, 10)
+        )
+        ttk.Label(clip_box, textvariable=self.clipboard_preview, font=("DejaVu Sans", 10), style="Card.TLabel").grid(
+            row=1, column=1, columnspan=3, sticky="w", pady=(12, 0)
+        )
+
+        # Card 3: Sensor & Sentuhan Layar HP
+        hp_box = ttk.LabelFrame(parent, text="📱 Sensor & Sentuhan Layar HP", padding=16)
+        hp_box.pack(fill="x", pady=12)
+        hp_box.columnconfigure(1, weight=1)
+
+        for idx, (lbl, var) in enumerate([
             ("Status Layar:", self.live_screen_state),
             ("Orientasi:", self.live_orientation),
             ("Aplikasi Aktif:", self.live_foreground_app),
             ("Log Sentuhan:", self.live_touch_event),
-        ]:
-            r = ttk.Frame(hp_box)
-            r.pack(fill="x", pady=2)
-            ttk.Label(r, text=lbl, width=22, font=("DejaVu Sans", 9, "bold"), style="Card.TLabel").pack(side="left")
-            ttk.Label(r, textvariable=var, style="Card.TLabel").pack(side="left", fill="x", expand=True)
-        self.btn_touch_stream = ttk.Button(hp_box, text="▶️ Mulai Tangkap Sentuhan HP", command=self.toggle_touch_sensor_stream)
-        self.btn_touch_stream.pack(anchor="w", pady=(6, 0))
+        ]):
+            ttk.Label(hp_box, text=lbl, font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").grid(
+                row=idx, column=0, sticky="w", pady=4, padx=(0, 16)
+            )
+            ttk.Label(hp_box, textvariable=var, font=("DejaVu Sans", 10), style="Card.TLabel").grid(
+                row=idx, column=1, sticky="ew", pady=4
+            )
 
-        pc_box = ttk.LabelFrame(parent, text="💻 Mirroring, Navigasi & Timer Sesi", padding=10)
-        pc_box.pack(fill="x", pady=6)
-        r1 = ttk.Frame(pc_box)
-        r1.pack(fill="x", pady=3)
-        ttk.Button(r1, text="🖥️ Mirroring (scrcpy)", command=self.start_mirroring).pack(side="left", padx=4)
-        ttk.Button(r1, text="🌑 Mirroring (Layar HP Mati)", command=self.start_mirroring_screen_off).pack(side="left", padx=4)
-        ttk.Button(r1, text="◀️ Back", command=lambda: self.send_remote_key(4, "Back")).pack(side="left", padx=4)
-        ttk.Button(r1, text="🏠 Home", command=lambda: self.send_remote_key(3, "Home")).pack(side="left", padx=4)
-        ttk.Button(r1, text="⬆️ Swipe Atas", command=lambda: self.send_remote_swipe("UP")).pack(side="left", padx=4)
+        self.btn_touch_stream = ttk.Button(
+            hp_box, text="▶️ Mulai Tangkap Sentuhan HP", style="Success.TButton", command=self.toggle_touch_sensor_stream
+        )
+        self.btn_touch_stream.grid(row=4, column=0, columnspan=2, sticky="w", pady=(12, 0))
 
-        t_row = ttk.Frame(pc_box)
-        t_row.pack(fill="x", pady=(6, 0))
-        ttk.Label(t_row, text="Timer Sesi (menit):", style="Card.TLabel").pack(side="left")
-        ttk.Entry(t_row, textvariable=self.minutes, width=6).pack(side="left", padx=6)
-        ttk.Button(t_row, text="Mulai Timer", command=self.start_timer).pack(side="left", padx=3)
-        ttk.Button(t_row, text="Stop", command=self.stop_timer).pack(side="left", padx=3)
-        self.timer_label = ttk.Label(t_row, text="00:00", font=("DejaVu Sans", 11, "bold"), style="Card.TLabel")
-        self.timer_label.pack(side="left", padx=10)
+        # Card 4: Mirroring, Navigasi & Timer Sesi (Grid 5 Kolom Simetris)
+        pc_box = ttk.LabelFrame(parent, text="💻 Mirroring, Navigasi & Timer Sesi", padding=16)
+        pc_box.pack(fill="x", pady=12)
+        for c in range(5):
+            pc_box.columnconfigure(c, weight=1, uniform="pc_nav_col")
+
+        nav_btns = [
+            (0, "🖥️ Mirroring (scrcpy)", "Primary.TButton", self.start_mirroring),
+            (1, "🌑 Mirroring (Layar Mati)", "Action.TButton", self.start_mirroring_screen_off),
+            (2, "◀️ Back", "Action.TButton", lambda: self.send_remote_key(4, "Back")),
+            (3, "🏠 Home", "Action.TButton", lambda: self.send_remote_key(3, "Home")),
+            (4, "⬆️ Swipe Atas", "Action.TButton", lambda: self.send_remote_swipe("UP")),
+        ]
+        for c_idx, txt, st, cmd in nav_btns:
+            ttk.Button(pc_box, text=txt, style=st, command=cmd).grid(
+                row=0,
+                column=c_idx,
+                sticky="ew",
+                padx=(0 if c_idx == 0 else 6, 0),
+                pady=(0, 14),
+            )
+
+        ttk.Label(pc_box, text="Timer Sesi (menit):", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").grid(
+            row=1, column=0, sticky="w"
+        )
+        ttk.Entry(pc_box, textvariable=self.minutes, font=("DejaVu Sans", 11), justify="center").grid(
+            row=1, column=1, sticky="ew", padx=(0, 8), ipady=5
+        )
+        ttk.Button(
+            pc_box, text="⏱️ Mulai Timer", style="Success.TButton", command=self.start_timer
+        ).grid(row=1, column=2, sticky="ew", padx=(0, 8))
+        ttk.Button(
+            pc_box, text="⏹️ Stop Timer", style="Danger.TButton", command=self.stop_timer
+        ).grid(row=1, column=3, sticky="ew", padx=(0, 12))
+        self.timer_label = ttk.Label(pc_box, text="00:00", font=("DejaVu Sans", 16, "bold"), style="Card.TLabel", anchor="center")
+        self.timer_label.grid(row=1, column=4, sticky="ew")
 
     # =========================================================================
     # HALAMAN 10: LOGCAT & SHELL AUTOMATION
     # =========================================================================
     def _build_logcat_shell_page(self, parent):
-        self._add_info_box(parent, "Logcat & Shell Automation", "Pantau log sistem Android secara langsung atau jalankan perintah shell/perawatan cepat.")
-        log_top = ttk.Frame(parent)
-        log_top.pack(fill="x", pady=4)
-        self.btn_logcat_toggle = ttk.Button(log_top, text="▶️ Mulai Logcat", command=self.toggle_logcat_stream)
-        self.btn_logcat_toggle.pack(side="left")
-        ttk.Label(log_top, text="Filter:").pack(side="left", padx=(8, 4))
+        self._add_info_box(
+            parent,
+            "Logcat & Shell Automation",
+            "Pantau log sistem Android secara langsung atau jalankan perintah shell dan perawatan sistem cepat."
+        )
+
+        # --- KARTU 1: LIVE LOGCAT ---
+        log_card = ttk.LabelFrame(parent, text="📜 Live Logcat Sistem Android", padding=12)
+        log_card.pack(fill="both", expand=True, pady=(0, 12))
+        log_card.columnconfigure(1, weight=1)
+        log_card.rowconfigure(1, weight=1)
+
+        ttk.Label(
+            log_card, text="🔍 Filter Log:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel"
+        ).grid(row=0, column=0, sticky="w", padx=(0, 8), pady=(0, 10))
+
         self.logcat_filter_var = tk.StringVar()
-        ttk.Entry(log_top, textvariable=self.logcat_filter_var, width=20).pack(side="left", padx=4)
-        ttk.Button(log_top, text="🧹 Bersihkan", command=self.clear_logcat_box).pack(side="left", padx=4)
-        ttk.Button(log_top, text="💾 Simpan Log", command=self.export_logcat_to_file).pack(side="left", padx=4)
+        ttk.Entry(log_card, textvariable=self.logcat_filter_var, font=("DejaVu Sans", 11)).grid(
+            row=0, column=1, sticky="ew", padx=(0, 10), pady=(0, 10), ipady=4
+        )
 
-        self.logcat_text = tk.Text(parent, wrap="none", font=("DejaVu Sans Mono", 9), height=14)
-        self.logcat_text.pack(fill="both", expand=True, pady=(4, 10))
+        self.btn_logcat_toggle = ttk.Button(
+            log_card, text="▶️ Mulai Logcat", style="Primary.TButton", command=self.toggle_logcat_stream
+        )
+        self.btn_logcat_toggle.grid(row=0, column=2, sticky="ew", padx=(0, 6), pady=(0, 10))
 
-        macro_top = ttk.Frame(parent)
-        macro_top.pack(fill="x", pady=4)
-        ttk.Button(macro_top, text="🧹 Trim Cache 512M", command=lambda: self.run_shell_macro([["pm", "trim-caches", "512M"]], "Trim Cache")).pack(side="left", padx=3)
-        ttk.Button(macro_top, text="🌐 Cek IP", command=lambda: self.run_shell_macro([["ip", "-brief", "addr"]], "Cek IP")).pack(side="left", padx=3)
+        ttk.Button(
+            log_card, text="🧹 Bersihkan", style="Action.TButton", command=self.clear_logcat_box
+        ).grid(row=0, column=3, sticky="ew", padx=(0, 6), pady=(0, 10))
+
+        ttk.Button(
+            log_card, text="💾 Simpan Log", style="Success.TButton", command=self.export_logcat_to_file
+        ).grid(row=0, column=4, sticky="ew", pady=(0, 10))
+
+        log_wrap = ttk.Frame(log_card)
+        log_wrap.grid(row=1, column=0, columnspan=5, sticky="nsew")
+        log_wrap.rowconfigure(0, weight=1)
+        log_wrap.columnconfigure(0, weight=1)
+
+        self.logcat_text = tk.Text(log_wrap, wrap="none", font=("DejaVu Sans Mono", 9), height=14, bd=0, highlightthickness=0)
+        self.logcat_text.grid(row=0, column=0, sticky="nsew")
+
+        log_sy = ttk.Scrollbar(log_wrap, orient="vertical", command=self.logcat_text.yview)
+        log_sx = ttk.Scrollbar(log_wrap, orient="horizontal", command=self.logcat_text.xview)
+        self.logcat_text.configure(yscrollcommand=log_sy.set, xscrollcommand=log_sx.set)
+        log_sy.grid(row=0, column=1, sticky="ns")
+        log_sx.grid(row=1, column=0, sticky="ew")
+
+        # --- KARTU 2: SHELL AUTOMATION & PERINTAH KUSTOM ---
+        shell_card = ttk.LabelFrame(parent, text="💻 Shell Automation & Perintah ADB Kustom", padding=12)
+        shell_card.pack(fill="both", expand=True)
+        shell_card.columnconfigure(1, weight=1)
+        shell_card.rowconfigure(2, weight=1)
+
+        # Baris 1: Tombol Perawatan Cepat Simetris Penuh
+        quick_row = ttk.Frame(shell_card)
+        quick_row.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 10))
+        quick_row.columnconfigure(0, weight=1, uniform="shell_q_col")
+        quick_row.columnconfigure(1, weight=1, uniform="shell_q_col")
+
+        ttk.Button(
+            quick_row,
+            text="🧹 Trim Cache Sistem (512M)",
+            style="Action.TButton",
+            command=lambda: self.run_shell_macro([["pm", "trim-caches", "512M"]], "Trim Cache"),
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 6))
+
+        ttk.Button(
+            quick_row,
+            text="🌐 Cek Alamat IP Perangkat",
+            style="Action.TButton",
+            command=lambda: self.run_shell_macro([["ip", "-brief", "addr"]], "Cek IP"),
+        ).grid(row=0, column=1, sticky="ew", padx=(6, 0))
+
+        # Baris 2: Input Perintah Shell Kustom Melebar Penuh
+        ttk.Label(
+            shell_card, text="adb shell", font=("DejaVu Sans Mono", 10, "bold"), style="Card.TLabel"
+        ).grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(0, 10))
+
         self.custom_cmd_var = tk.StringVar()
-        ttk.Entry(macro_top, textvariable=self.custom_cmd_var, width=28).pack(side="left", padx=6)
-        ttk.Button(macro_top, text="▶️ Jalankan", command=self.run_custom_shell_input).pack(side="left")
+        cmd_entry = ttk.Entry(shell_card, textvariable=self.custom_cmd_var, font=("DejaVu Sans Mono", 10))
+        cmd_entry.grid(row=1, column=1, sticky="ew", padx=(0, 8), pady=(0, 10), ipady=4)
+        cmd_entry.bind("<Return>", lambda e: self.run_custom_shell_input())
 
-        self.macro_output_box = tk.Text(parent, wrap="word", font=("DejaVu Sans Mono", 9), height=10)
-        self.macro_output_box.pack(fill="both", expand=True, pady=(4, 0))
+        ttk.Button(
+            shell_card, text="▶️ Jalankan Perintah", style="Primary.TButton", command=self.run_custom_shell_input
+        ).grid(row=1, column=2, sticky="ew", pady=(0, 10))
+
+        # Baris 3: Output Terminal Shell
+        self.macro_output_box = tk.Text(
+            shell_card, wrap="word", font=("DejaVu Sans Mono", 9), height=10, bd=0, highlightthickness=0
+        )
+        self.macro_output_box.grid(row=2, column=0, columnspan=3, sticky="nsew")
 
     # =========================================================================
     # LOOP TELEMETRI BERKALA (MENGAMBIL SELURUH RAW DATA & MENGOLAHNYA)
     # =========================================================================
     def refresh_telemetry_loop(self):
+        # Cek perubahan status koneksi USB/ADB setiap siklus
+        self.refresh_devices(silent=True)
+
         device_id = self.device.get().strip()
         if device_id and not self.is_polling:
             self.is_polling = True
@@ -1348,11 +1875,15 @@ class RemoteControlApp:
             fg_label = self.extract_app_name(fg_raw)
 
             # --- Parsing GPU (Driver Kernel + Telemetri SurfaceFlinger/GL Memori) ---
+            # --- Parsing GPU (Driver Kernel + IRQ Hardware GPU + SurfaceFlinger) ---
             gpu_raw = snap.get("GPUFREQ", "").strip()
             gpu_act_raw = snap.get("GPUACT", "").strip()
-            gpu_freq_str = "0 FPS (Idle)"
+            gpu_freq_str = "0% (Idle)"
             gpu_load = 0.0
             first_line = gpu_raw.splitlines()[0].replace("%", "").strip() if gpu_raw else ""
+
+            if "@" in first_line and first_line.split("@")[0].isdigit():
+                first_line = first_line.split("@")[0]
 
             if first_line.isdigit():
                 val = int(first_line)
@@ -1364,34 +1895,56 @@ class RemoteControlApp:
                     gpu_freq_str = f"{mhz:.1f} MHz"
                     gpu_load = min(100.0, max(2.0, (mhz / 680.0) * 100.0))
             else:
-                # Fallback real-time non-root: hitung FPS compositing SurfaceFlinger & memori GL/EGL
                 now_gpu = time.monotonic()
                 dt_gpu = max(0.2, now_gpu - self.prev_gpu_time)
                 flips_val = None
-                gl_kb = 0
+                gpu_irq_total = 0
+                gles_layers = 0
+                hwc_layers = 0
 
                 for line in gpu_act_raw.splitlines():
-                    m_flip = re.search(r"flips=(\d+)", line)
-                    if m_flip:
+                    s = line.strip()
+                    m_flip = re.search(r"(?:flips|totalFrames|numFrames)\s*=\s*(\d+)", s)
+                    if m_flip and flips_val is None:
                         flips_val = int(m_flip.group(1))
-                    if "GL mtrack" in line or "EGL mtrack" in line:
-                        nums = re.findall(r"\b(\d+)\b", line)
-                        if nums:
-                            gl_kb += int(nums[0])
+                    elif ":" in s and any(k in s.lower() for k in ("mali", "gpu", "kgsl", "pvrsrv", "g3d")):
+                        # Hitung total hardware interrupt dari chip GPU di /proc/interrupts
+                        irq_nums = [int(x) for x in s.split(":", 1)[1].split() if x.isdigit()]
+                        gpu_irq_total += sum(irq_nums)
+                    elif "GLES" in s and ("|" in s or "layer" in s.lower()):
+                        gles_layers += 1
+                    elif "HWC" in s and ("|" in s or "layer" in s.lower()):
+                        hwc_layers += 1
 
-                fps_now = 0.0
-                if flips_val is not None:
+                # Prioritas 1: Hitung dari IRQ Hardware GPU (/proc/interrupts - jalan di Mali-G52!)
+                if gpu_irq_total > 0:
+                    prev_irq = getattr(self, "prev_gpu_irq", None)
+                    irq_rate = 0.0
+                    if prev_irq is not None and gpu_irq_total >= prev_irq:
+                        irq_rate = (gpu_irq_total - prev_irq) / dt_gpu
+                    self.prev_gpu_irq = gpu_irq_total
+
+                    # Normalisasi rate interupsi GPU (umumnya 0 saat diam, 60-300+ IRQ/s saat merender aktif)
+                    gpu_load = round(min(100.0, (irq_rate / 180.0) * 100.0), 1)
+                    gpu_freq_str = f"{gpu_load:.1f}%  |  {irq_rate:.0f} GPU IRQ/s (Hardware Mali/GPU)"
+
+                # Prioritas 2: Hitung dari SurfaceFlinger flips (PowerVR / Samsung)
+                elif flips_val is not None:
+                    fps_now = 0.0
                     if self.prev_gpu_flips is not None and flips_val >= self.prev_gpu_flips:
                         fps_now = (flips_val - self.prev_gpu_flips) / dt_gpu
                     self.prev_gpu_flips = flips_val
-                self.prev_gpu_time = now_gpu
+                    gpu_load = round(min(100.0, (fps_now / 60.0) * 85.0), 1)
+                    gpu_freq_str = f"{fps_now:.0f} FPS  |  Compositor SurfaceFlinger"
 
-                # Estimasi beban GPU dari rasio FPS terhadap 60Hz + tekanan buffer memori GL/EGL
-                fps_ratio = min(100.0, (fps_now / 60.0) * 85.0)
-                mem_bonus = min(15.0, (gl_kb / 1024.0) / 20.0) if fps_now > 1.0 else 0.0
-                gpu_load = round(min(100.0, fps_ratio + mem_bonus), 1)
-                gl_mb = gl_kb / 1024.0
-                gpu_freq_str = f"{fps_now:.0f} FPS  |  Buffer Grafis: {gl_mb:.1f} MB (SurfaceFlinger)"
+                # Prioritas 3: Hitung dari rasio layer GLES vs HWC SurfaceFlinger
+                else:
+                    total_l = gles_layers + hwc_layers
+                    if total_l > 0:
+                        gpu_load = round(min(100.0, (gles_layers / total_l) * 70.0 + (total_l * 4.0)), 1)
+                    gpu_freq_str = f"Layer GLES: {gles_layers} | HWC: {hwc_layers} (SurfaceFlinger)"
+
+                self.prev_gpu_time = now_gpu
                 
             # --- Parsing Detail Koneksi Internet & Jaringan (NETINFO) ---
             net_parsed = None
@@ -1633,7 +2186,11 @@ class RemoteControlApp:
 
             self.root.after(0, _apply_ui)
         except Exception as exc:
-            self.root.after(0, lambda e=str(exc): self.status.set(f"⚠️ Gagal membaca data HP: {e}"))
+            def _on_disconnect():
+                self.status.set(f"⚠️ Koneksi HP terputus: {exc}")
+                self.device.set("")
+                self._reset_device_state()
+            self.root.after(0, _on_disconnect)
         finally:
             self.is_polling = False
             
@@ -2131,14 +2688,18 @@ class RemoteControlApp:
             self.run_shell_macro([cmd.split()], title="Shell Kustom")
 
     def load_android_files(self):
-        path = self.current_android_path.get().strip() or "/sdcard"
+        device_id = self.device.get().strip()
+        if not device_id:
+            return
+        raw_path = self.current_android_path.get().strip() or "/sdcard"
+        query_path = raw_path.rstrip("/") + "/"
         try:
-            entries = self.os_handler.list_android_directory(self.device.get().strip(), path)
+            entries = self.os_handler.list_android_directory(device_id, query_path)
             for item in self.fm_tree.get_children():
                 self.fm_tree.delete(item)
             for ftype, name, size, mtime, perms in entries:
                 self.fm_tree.insert("", "end", values=(ftype, name, size, mtime, perms))
-            self._fit_tree_to_width(self.fm_tree, weights=[130, 340, 100, 160, 110])
+            self._fit_tree_to_width(self.fm_tree, weights=[120, 340, 95, 155, 110])
         except Exception as exc:
             self.show_error("Gagal", exc)
 
@@ -2358,7 +2919,7 @@ class RemoteControlApp:
                     else:
                         self.mem_breakdown_tree.insert("", "end", values=("Aplikasi Sedang Tidur", "0 MB", "Aplikasi belum aktif memakan RAM saat ini."))
 
-                    self._fit_tree_to_width(self.mem_breakdown_tree, weights=[180, 85, 310])
+                    self._fit_tree_to_width(self.mem_breakdown_tree, weights=[175, 80, 560])
                     self.raw_mem_box.delete("1.0", tk.END)
                     self.raw_mem_box.insert(tk.END, f"Raw Log Memori ({app_name}):\n{raw[:1500]}")
 
@@ -2396,23 +2957,91 @@ class RemoteControlApp:
             self.run_adb_local(["shell", "renice", str(val), str(pid)], timeout=5)
             self.load_processes()
 
-    def refresh_devices(self):
+    def refresh_devices(self, silent=False):
         try:
             devices, unauthorized = get_adb_devices()
             self.device_combo["values"] = devices
-            self.static_specs_loaded_for = None
-            if devices:
-                self.device.set(devices[0])
-                self.status.set(f"Terhubung ke {len(devices)} perangkat HP.")
-            elif unauthorized:
-                self.device.set("")
-                self.status.set("⚠️ Perangkat belum diotorisasi. Izinkan 'USB Debugging' di layar HP.")
-            else:
-                self.device.set("")
-                self.status.set("⚠️ Tidak ada HP terdeteksi.")
-        except Exception as exc:
-            self.show_error("Gagal", exc)
+            current_dev = self.device.get().strip()
 
+            if devices:
+                # Jika belum ada perangkat terpilih atau perangkat lama sudah dicabut
+                if current_dev not in devices:
+                    self._reset_device_state()
+                    self.device.set(devices[0])
+                    self.status.set(f"✅ Terhubung otomatis ke {devices[0]}.")
+                    # Muat ulang data halaman aktif saat ini
+                    self.switch_page(getattr(self, "active_page", "Dashboard"))
+            else:
+                if current_dev != "" or self.dashboard_model.get() != "-":
+                    self.device.set("")
+                    self._reset_device_state()
+                if unauthorized:
+                    self.status.set("⚠️ Perangkat belum diotorisasi. Izinkan 'USB Debugging' di layar HP.")
+                else:
+                    self.status.set("⚠️ Tidak ada HP terdeteksi. Silakan sambungkan kabel USB.")
+        except Exception as exc:
+            if not silent:
+                self.show_error("Gagal", exc)
+
+    def _reset_device_state(self):
+        """Mengosongkan seluruh tampilan data & grafik ketika HP terputus."""
+        self.static_specs_loaded_for = None
+        self.current_fg_pkg = ""
+        self.prev_cpu_total = 0
+        self.prev_cpu_idle = 0
+        self.prev_proc_ticks.clear()
+        self.prev_gpu_flips = None
+        self.prev_charge_uah = None
+        self.last_est_ma = None
+        self.prev_rx_bytes = None
+        self.prev_tx_bytes = None
+        self.total_session_bytes = 0
+        self.all_apps_cache.clear()
+        self.last_raw_processes.clear()
+
+        # Reset seluruh StringVar kembali ke "-"
+        vars_to_reset = [
+            self.dashboard_model, self.dashboard_chipset, self.dashboard_abi,
+            self.dashboard_cores, self.dashboard_cpu_freq, self.dashboard_android,
+            self.dashboard_sec_patch, self.dashboard_kernel, self.dashboard_uptime,
+            self.dashboard_ram, self.dashboard_ram_free, self.dashboard_ram_cached,
+            self.dashboard_swap, self.dashboard_gpu, self.dashboard_gpu_freq,
+            self.dashboard_resolution, self.dashboard_density, self.dashboard_refresh_rate,
+            self.dashboard_storage, self.dashboard_storage_fs, self.dashboard_battery_level,
+            self.dashboard_battery_cap, self.dashboard_battery_temp, self.dashboard_battery_health,
+            self.dashboard_battery_status, self.dashboard_battery_volt, self.dashboard_battery_curr,
+            self.dashboard_soc_temp, self.live_screen_state, self.live_orientation,
+            self.live_foreground_app, self.net_operator_ssid, self.net_signal,
+            self.net_gen, self.net_local_ip, self.net_dns,
+        ]
+        for var in vars_to_reset:
+            var.set("-")
+
+        self.dashboard_connection.set("Tidak Terhubung (Menunggu perangkat HP...)")
+        self.dashboard_power_saver.set("Nonaktif")
+        self.net_conn_type.set("Tidak Terhubung / Offline")
+        self.net_speed_dl.set("0 KB/s")
+        self.net_speed_ul.set("0 KB/s")
+        self.net_total_quota.set("0 MB")
+        self.net_ping_result.set("Sambungkan HP terlebih dahulu untuk tes ping")
+
+        # Kosongkan semua tabel Treeview
+        for tree_name in ("app_tree", "proc_tree", "mem_tree", "mem_breakdown_tree", "fm_tree"):
+            if hasattr(self, tree_name):
+                tree = getattr(self, tree_name)
+                for item in tree.get_children():
+                    tree.delete(item)
+
+        # Nolkan seluruh grafik Sparkline
+        for chart_name in (
+            "cpu_sparkline", "mem_sparkline", "gpu_sparkline",
+            "drive_sparkline", "net_dl_sparkline", "net_ul_sparkline", "bat_sparkline"
+        ):
+            if hasattr(self, chart_name):
+                chart = getattr(self, chart_name)
+                chart.data = deque([0.0] * chart.data.maxlen, maxlen=chart.data.maxlen)
+                chart.redraw()
+    
     def start_mirroring(self):
         if self.device.get():
             subprocess.Popen(["scrcpy", "-s", self.device.get()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
