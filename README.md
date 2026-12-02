@@ -12,7 +12,7 @@ Aplikasi desktop berbasis Python (`tkinter`) untuk pemantauan telemetri real-tim
 * **Battery & Kontrol Daya HP:** Grafik level baterai, kapasitas mAh, status pengisian, kesehatan baterai, tegangan, estimasi/pengukuran arus (mA), suhu baterai, peringatan suhu tinggi (*thermal guard*), mode hemat daya, kecerahan layar, kunci/bangunkan layar, *restart*, dan *shutdown*.
 * **Apps & Kontrol:** Pencarian cepat aplikasi pihak ketiga, rincian paket (`dumpsys package`), hibernasi/bangunkan aplikasi latar belakang, paksa berhenti, hapus cache, hapus data, dan instalasi APK.
 * **Processes (PM RT):** Daftar proses aktif real-time dari `/proc`, filter pencarian, perubahan prioritas (*renice*), dan penghentian proses (*kill*).
-* **Interaksi 2 Arah & Media:** Ambil *screenshot*, rekam layar (`.mp4`) dan tarik ke komputer, kirim teks ke kolom aktif di HP, tarik *clipboard* HP, pantau *event* sentuhan/tombol layar, luncurkan `scrcpy` (normal atau *turn-screen-off*), tombol navigasi/*swipe*, serta timer pengunci layar otomatis.
+* **Interaksi 2 Arah & Media:** Ambil *screenshot*, rekam layar (`.mp4`) dan tarik ke komputer, kirim teks ke kolom aktif di HP, pantau *event* sentuhan/tombol layar, luncurkan `scrcpy` (normal atau *turn-screen-off*), tombol navigasi/*swipe*, serta timer pengunci layar otomatis.
 * **Logcat & Shell Automation:** *Live streaming* `logcat` dengan filter kata kunci dan ekspor log ke berkas teks, serta eksekusi perintah `adb shell` kustom maupun *trim cache* dan cek IP cepat.
 * **Tema Gelap & Terang:** Mendukung peralihan tema antarmuka *dark mode* dan *light mode*.
 
