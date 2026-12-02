@@ -375,7 +375,6 @@ class RemoteControlApp:
         self.live_foreground_app = tk.StringVar(value="-")
         self.live_touch_event = tk.StringVar(value="Klik 'Mulai Tangkap' untuk melihat koordinat sentuhan jari di layar HP.")
         self.remote_text_input = tk.StringVar()
-        self.clipboard_preview = tk.StringVar(value="(Belum ada teks clipboard ditarik dari HP)")
         self.current_android_path = tk.StringVar(value="/sdcard")
 
         self.nav_buttons = {}
@@ -1458,13 +1457,13 @@ class RemoteControlApp:
         self.proc_tree.bind("<Shift-MouseWheel>", lambda e: h_canvas.xview_scroll(int(-1 * (e.delta / 120)), "units"))
         
     # =========================================================================
-    # HALAMAN 9: INTERAKSI 2 ARAH, SCREENSHOT, RECORD & CLIPBOARD
+    # HALAMAN 9: INTERAKSI 2 ARAH, SCREENSHOT, RECORD 
     # =========================================================================
     def _build_interact_page(self, parent):
         self._add_info_box(
             parent,
-            "Interaksi 2 Arah, Screenshot, Rekam Layar & Clipboard",
-            "Ambil screenshot/video layar HP ke laptop, kirim teks jarak jauh, tarik clipboard HP, pantau sentuhan layar, atau pasang timer kunci otomatis."
+            "Interaksi 2 Arah, Screenshot & Rekam Layar",
+            "Ambil screenshot/video layar HP ke laptop, kirim teks jarak jauh, pantau sentuhan layar, atau pasang timer kunci otomatis."
         )
 
         # Card 1: Screenshot & Rekam Layar (Grid 3 Kolom Simetris)
@@ -1486,31 +1485,23 @@ class RemoteControlApp:
             media_box, text="📂 Buka Folder Hasil", style="Action.TButton", command=self.open_capture_folder
         ).grid(row=0, column=2, sticky="ew", padx=(8, 0))
 
-        # Card 2: Clipboard & Kirim Teks (Grid Langsung di Dalam LabelFrame agar Background Menyatu)
-        clip_box = ttk.LabelFrame(parent, text="📋 Clipboard 2 Arah & Kirim Teks Cepat", padding=16)
+        # Card 2: Kirim Teks (Grid Langsung di Dalam LabelFrame agar Background Menyatu)
+        clip_box = ttk.LabelFrame(parent, text="📋 Kirim Teks Cepat", padding=16)
         clip_box.pack(fill="x", pady=12)
         clip_box.columnconfigure(1, weight=1)
 
         ttk.Label(clip_box, text="Teks ke HP:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").grid(
             row=0, column=0, sticky="w", padx=(0, 10)
         )
-        ttk.Entry(clip_box, textvariable=self.remote_text_input, font=("DejaVu Sans", 11)).grid(
-            row=0, column=1, sticky="ew", padx=(0, 10), ipady=5
-        )
+
+        text_entry = ttk.Entry(clip_box, textvariable=self.remote_text_input, font=("DejaVu Sans", 11))
+        text_entry.grid(row=0, column=1, sticky="ew", padx=(0, 10), ipady=5)
+        text_entry.bind("<Return>", lambda e: self.send_remote_keyboard_text())
+
         ttk.Button(
             clip_box, text="⌨️ Ketik di HP", style="Primary.TButton", command=self.send_remote_keyboard_text
-        ).grid(row=0, column=2, sticky="ew", padx=(0, 8))
-        ttk.Button(
-            clip_box, text="📥 Tarik Clipboard HP", style="Success.TButton", command=self.pull_device_clipboard
-        ).grid(row=0, column=3, sticky="ew")
-
-        ttk.Label(clip_box, text="Isi Clipboard HP:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(12, 0), padx=(0, 10)
-        )
-        ttk.Label(clip_box, textvariable=self.clipboard_preview, font=("DejaVu Sans", 10), style="Card.TLabel").grid(
-            row=1, column=1, columnspan=3, sticky="w", pady=(12, 0)
-        )
-
+        ).grid(row=0, column=2, sticky="ew", padx=0)
+        
         # Card 3: Sensor & Sentuhan Layar HP
         hp_box = ttk.LabelFrame(parent, text="📱 Sensor & Sentuhan Layar HP", padding=16)
         hp_box.pack(fill="x", pady=12)
@@ -2529,25 +2520,6 @@ class RemoteControlApp:
         except Exception as exc:
             self.show_error("Gagal Kirim Teks", exc)
 
-    def pull_device_clipboard(self):
-        device_id = self.device.get().strip()
-        if not device_id:
-            return
-
-        def _worker():
-            clip_txt = self.os_handler.get_device_clipboard(device_id)
-            if clip_txt:
-                self.root.after(0, lambda: [
-                    self.clipboard_preview.set(clip_txt[:120]),
-                    self.root.clipboard_clear(),
-                    self.root.clipboard_append(clip_txt),
-                    self.status.set("Clipboard HP disalin ke laptop."),
-                ])
-            else:
-                self.root.after(0, lambda: messagebox.showinfo("Clipboard", "Tidak ada teks clipboard yang terbaca.", parent=self.root))
-
-        threading.Thread(target=_worker, daemon=True).start()
-
     def toggle_selected_app_hibernation(self, hibernate=True):
         sel = self.app_tree.selection()
         if not sel:
@@ -3121,3 +3093,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
