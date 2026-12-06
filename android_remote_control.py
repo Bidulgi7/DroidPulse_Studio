@@ -261,10 +261,10 @@ class RemoteControlApp:
         self.root.minsize(920, 600)
 
         try:
-            self.root.attributes("-zoomed", True)  
+            self.root.attributes("-zoomed", True)  # Untuk Linux (X11/Wayland)
         except Exception:
             try:
-                self.root.state("zoomed") 
+                self.root.state("zoomed")  # Cadangan untuk Windows
             except Exception:
                 w = self.root.winfo_screenwidth()
                 h = self.root.winfo_screenheight()
@@ -286,6 +286,7 @@ class RemoteControlApp:
         self.timer_start = None
         self.timer_job = None
         self.is_fetching_proc = False
+        # Di dalam __init__ RemoteControlApp, tambahkan:
         self.is_polling = False
         self.static_specs_loaded_for = None
         self.prev_cpu_total = 0
@@ -374,6 +375,7 @@ class RemoteControlApp:
         self.live_foreground_app = tk.StringVar(value="-")
         self.live_touch_event = tk.StringVar(value="Klik 'Mulai Tangkap' untuk melihat koordinat sentuhan jari di layar HP.")
         self.remote_text_input = tk.StringVar()
+        self.clipboard_preview = tk.StringVar(value="(Belum ada teks clipboard ditarik dari HP)")
         self.current_android_path = tk.StringVar(value="/sdcard")
 
         self.nav_buttons = {}
@@ -421,7 +423,7 @@ class RemoteControlApp:
         t = THEMES[mode]
         self.root.configure(bg=t["bg"])
 
-        # Konfigurasi Dasar Frame, Label & Checkbutton
+        # 1. Konfigurasi Dasar Frame, Label & Checkbutton
         self.style.configure("TFrame", background=t["bg"])
         self.style.configure("Sidebar.TFrame", background=t["sidebar_bg"])
         self.style.configure("TLabelframe", background=t["card_bg"], foreground=t["fg"])
@@ -430,7 +432,7 @@ class RemoteControlApp:
         self.style.configure("Card.TLabel", background=t["card_bg"], foreground=t["fg"], font=("DejaVu Sans", 10))
         self.style.configure("TCheckbutton", background=t["card_bg"], foreground=t["fg"], font=("DejaVu Sans", 11))
 
-        # Styling Semua Button (Besar, Tegas & Modern)
+        # 2. Styling Semua Button (Besar, Tegas & Modern)
         btn_bg = "#334155" if mode == "dark" else "#E2E8F0"
         btn_hover = "#475569" if mode == "dark" else "#CBD5E1"
         btn_border = "#475569" if mode == "dark" else "#94A3B8"
@@ -472,7 +474,7 @@ class RemoteControlApp:
             )
             self.style.map(s_name, background=[("active", act_c)], foreground=[("active", "#FFFFFF")])
 
-        # Kotak Input (Entry) & Dropdown (Combobox)
+        # 3. Kotak Input (Entry) & Dropdown (Combobox)
         self.style.configure(
             "TEntry",
             fieldbackground=t["card_bg"],
@@ -505,7 +507,7 @@ class RemoteControlApp:
         self.root.option_add("*TCombobox*Listbox.selectBackground", t["accent"])
         self.root.option_add("*TCombobox*Listbox.selectForeground", "#FFFFFF")
 
-        # Tabel (Treeview)
+        # 4. Tabel (Treeview)
         self.style.configure(
             "Treeview",
             background=t["card_bg"],
@@ -1456,13 +1458,13 @@ class RemoteControlApp:
         self.proc_tree.bind("<Shift-MouseWheel>", lambda e: h_canvas.xview_scroll(int(-1 * (e.delta / 120)), "units"))
         
     # =========================================================================
-    # HALAMAN 9: INTERAKSI 2 ARAH, SCREENSHOT, RECORD 
+    # HALAMAN 9: INTERAKSI 2 ARAH, SCREENSHOT, RECORD & CLIPBOARD
     # =========================================================================
     def _build_interact_page(self, parent):
         self._add_info_box(
             parent,
-            "Interaksi 2 Arah, Screenshot & Rekam Layar",
-            "Ambil screenshot/video layar HP ke laptop, kirim teks jarak jauh, pantau sentuhan layar, atau pasang timer kunci otomatis."
+            "Interaksi 2 Arah, Screenshot, Rekam Layar & Clipboard",
+            "Ambil screenshot/video layar HP ke laptop, kirim teks jarak jauh, tarik clipboard HP, pantau sentuhan layar, atau pasang timer kunci otomatis."
         )
 
         # Card 1: Screenshot & Rekam Layar (Grid 3 Kolom Simetris)
@@ -1484,23 +1486,31 @@ class RemoteControlApp:
             media_box, text="📂 Buka Folder Hasil", style="Action.TButton", command=self.open_capture_folder
         ).grid(row=0, column=2, sticky="ew", padx=(8, 0))
 
-        # Card 2: Kirim Teks (Grid Langsung di Dalam LabelFrame agar Background Menyatu)
-        clip_box = ttk.LabelFrame(parent, text="📋 Kirim Teks Cepat", padding=16)
+        # Card 2: Clipboard & Kirim Teks (Grid Langsung di Dalam LabelFrame agar Background Menyatu)
+        clip_box = ttk.LabelFrame(parent, text="📋 Clipboard 2 Arah & Kirim Teks Cepat", padding=16)
         clip_box.pack(fill="x", pady=12)
         clip_box.columnconfigure(1, weight=1)
 
         ttk.Label(clip_box, text="Teks ke HP:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").grid(
             row=0, column=0, sticky="w", padx=(0, 10)
         )
-
-        text_entry = ttk.Entry(clip_box, textvariable=self.remote_text_input, font=("DejaVu Sans", 11))
-        text_entry.grid(row=0, column=1, sticky="ew", padx=(0, 10), ipady=5)
-        text_entry.bind("<Return>", lambda e: self.send_remote_keyboard_text())
-
+        ttk.Entry(clip_box, textvariable=self.remote_text_input, font=("DejaVu Sans", 11)).grid(
+            row=0, column=1, sticky="ew", padx=(0, 10), ipady=5
+        )
         ttk.Button(
             clip_box, text="⌨️ Ketik di HP", style="Primary.TButton", command=self.send_remote_keyboard_text
-        ).grid(row=0, column=2, sticky="ew", padx=0)
-        
+        ).grid(row=0, column=2, sticky="ew", padx=(0, 8))
+        ttk.Button(
+            clip_box, text="📥 Tarik Clipboard HP", style="Success.TButton", command=self.pull_device_clipboard
+        ).grid(row=0, column=3, sticky="ew")
+
+        ttk.Label(clip_box, text="Isi Clipboard HP:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(12, 0), padx=(0, 10)
+        )
+        ttk.Label(clip_box, textvariable=self.clipboard_preview, font=("DejaVu Sans", 10), style="Card.TLabel").grid(
+            row=1, column=1, columnspan=3, sticky="w", pady=(12, 0)
+        )
+
         # Card 3: Sensor & Sentuhan Layar HP
         hp_box = ttk.LabelFrame(parent, text="📱 Sensor & Sentuhan Layar HP", padding=16)
         hp_box.pack(fill="x", pady=12)
@@ -2518,6 +2528,25 @@ class RemoteControlApp:
             self.status.set("Teks dikirim ke HP.")
         except Exception as exc:
             self.show_error("Gagal Kirim Teks", exc)
+
+    def pull_device_clipboard(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            return
+
+        def _worker():
+            clip_txt = self.os_handler.get_device_clipboard(device_id)
+            if clip_txt:
+                self.root.after(0, lambda: [
+                    self.clipboard_preview.set(clip_txt[:120]),
+                    self.root.clipboard_clear(),
+                    self.root.clipboard_append(clip_txt),
+                    self.status.set("Clipboard HP disalin ke laptop."),
+                ])
+            else:
+                self.root.after(0, lambda: messagebox.showinfo("Clipboard", "Tidak ada teks clipboard yang terbaca.", parent=self.root))
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def toggle_selected_app_hibernation(self, hibernate=True):
         sel = self.app_tree.selection()

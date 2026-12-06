@@ -281,6 +281,29 @@ class OSFeaturesHandler:
         escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace(" ", "%s")
         self.run_adb_func(device_id, args=["shell", "input", "text", f'"{escaped}"'], timeout=6)
 
+    def get_device_clipboard(self, device_id):
+        """Mengambil teks dari clipboard HP bila diizinkan sistem."""
+        try:
+            out = self.run_adb_func(device_id, args=["shell", "cmd", "clipboard", "get"], timeout=4)
+            if out and "error" not in out.lower() and "unknown" not in out.lower():
+                return out
+        except Exception:
+            pass
+        try:
+            out = self.run_adb_func(
+                device_id,
+                args=["shell", "service", "call", "clipboard", "2", "s16", "com.android.shell"],
+                timeout=4,
+            )
+            matches = re.findall(r"'([^']+)'", out)
+            if matches:
+                cleaned = "".join(matches).replace(".", "").strip()
+                if cleaned:
+                    return cleaned
+        except Exception:
+            pass
+        return ""
+
     def list_android_directory(self, device_id, path="/sdcard"):
         """Menjelajahi isi direktori HP dengan format ls -la."""
         entries = []
