@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Modul Komunikasi ADB, Binary Capture, Streaming Real-Time, dan Deteksi Perangkat."""
 
-import shutil
 import subprocess
 
 
@@ -62,45 +61,3 @@ def get_adb_devices():
             elif parts[1] == "unauthorized":
                 unauthorized.append(parts[0])
     return devices, unauthorized
-
-
-def detect_ios_devices():
-    """Mendeteksi iPhone/iOS jika idevice_id atau pymobiledevice3 tersedia di sistem."""
-    found = []
-    idevice_bin = shutil.which("idevice_id")
-    if idevice_bin:
-        try:
-            res = subprocess.run([idevice_bin, "-l"], capture_output=True, text=True, timeout=5)
-            for line in res.stdout.splitlines():
-                udid = line.strip()
-                if udid:
-                    found.append({"udid": udid, "source": "idevice_id"})
-        except Exception:
-            pass
-
-    if not found and shutil.which("pymobiledevice3"):
-        try:
-            res = subprocess.run(["pymobiledevice3", "usbmux", "list"], capture_output=True, text=True, timeout=6)
-            for line in res.stdout.splitlines():
-                if "UniqueDeviceID" in line or "udid" in line.lower():
-                    found.append({"udid": line.strip(), "source": "pymobiledevice3"})
-        except Exception:
-            pass
-
-    return found
-
-
-def get_ios_basic_info(udid):
-    """Mengambil informasi dasar iPhone jika ideviceinfo tersedia."""
-    info = {}
-    ideviceinfo_bin = shutil.which("ideviceinfo")
-    if ideviceinfo_bin:
-        try:
-            res = subprocess.run([ideviceinfo_bin, "-u", udid], capture_output=True, text=True, timeout=6)
-            for line in res.stdout.splitlines():
-                if ":" in line:
-                    k, v = line.split(":", 1)
-                    info[k.strip()] = v.strip()
-        except Exception:
-            pass
-    return info
