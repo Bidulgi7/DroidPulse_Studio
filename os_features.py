@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Modul Ekstraksi Raw Data Hardware, OS, Jaringan Seluler/Wi-Fi, Memori, Baterai, & Kontrol Android."""
+"""Modul Ekstraksi Raw Data Hardware, OS, Jaringan, Memori, Baterai, Cache/File Tersembunyi & Keamanan Android."""
 
 import re
 
@@ -11,7 +11,7 @@ class OSFeaturesHandler:
     def get_static_hardware_specs(self, device_id):
         """Diambil 1 KALI saja saat perangkat terhubung (Model, Chipset, Resolusi, Refresh Rate, Storage FS, OS, Kernel)."""
         specs = {
-            "brand_model": "-", "chipset": "-", "abi": "-", "cpu_cores": "-",
+            "brand_model": "-", "brand_raw": "", "chipset": "-", "abi": "-", "cpu_cores": "-",
             "android_ver": "-", "security_patch": "-", "kernel": "-",
             "renderer": "Android GPU / OpenGL ES", "resolution": "-", "density": "-",
             "refresh_rate": "60 Hz", "fs_type": "Internal Flash (UFS / eMMC)"
@@ -26,7 +26,7 @@ class OSFeaturesHandler:
                 "echo '===DISP==='; dumpsys display | grep -E 'fps=|mDefaultMode' | head -n 3; "
                 "echo '===FSTYPE==='; df -T /data 2>/dev/null | tail -n 1"
             )
-            raw = self.run_adb_func(device_id, args=["shell", cmd], timeout=5)
+            raw = self.run_adb_func(device_id, args=["shell", cmd], timeout=6)
             sections = raw.split("===")
 
             prop_map = {}
@@ -38,6 +38,7 @@ class OSFeaturesHandler:
             brand = prop_map.get("ro.product.brand", "").capitalize()
             model = prop_map.get("ro.product.model", "")
             code = prop_map.get("ro.product.device", "")
+            specs["brand_raw"] = brand.lower()
             specs["brand_model"] = f"{brand} {model} ({code})".strip()
             specs["chipset"] = (prop_map.get("ro.soc.model") or prop_map.get("ro.board.platform") or "-").upper()
             specs["abi"] = prop_map.get("ro.product.cpu.abi", "-")
@@ -73,9 +74,9 @@ class OSFeaturesHandler:
         except Exception:
             pass
         return specs
-        
+
     def get_realtime_fast_snapshot(self, device_id, include_processes=False, include_network=False):
-        """Mengambil semua data dinamis dalam SATU KALI koneksi ADB (< 150ms)."""
+        """Mengambil semua data dinamis dalam SATU KALI koneksi ADB."""
         script = (
             "echo '===STAT==='; head -n 1 /proc/stat; "
             "echo '===MEM==='; head -n 25 /proc/meminfo; "
@@ -97,8 +98,10 @@ class OSFeaturesHandler:
             "cat /sys/class/power_supply/battery/current_now /sys/class/power_supply/battery/current_avg /sys/devices/platform/battery/FG_Battery_CurrentConsumption 2>/dev/null | head -n 1 | sed 's/^/SYS_UA=/'; "
             "dumpsys batteryproperties 2>/dev/null | grep -iE 'current|charge' | head -n 4; "
             "echo '===DF==='; df -h /sdcard | tail -n 1; "
-            "echo '===PWR==='; dumpsys power | grep -E 'mWakefulness=|Display Power:' | head -n 2; "
+            "echo '===PWR==='; dumpsys power | grep -E 'mWakefulness=|Display Power:|Wake Locks:' | head -n 3; "
             "echo \"LOWPWR=$(settings get global low_power 2>/dev/null)\"; "
+            "echo \"BRIGHT=$(settings get system screen_brightness 2>/dev/null)\"; "
+            "echo \"SCREEN_OFF_TIMEOUT=$(settings get system screen_off_timeout 2>/dev/null)\"; "
             "echo '===ACT==='; dumpsys window displays | grep -E 'mRotation=|userRotation=' | head -n 1; "
             "dumpsys activity activities | grep -E 'mResumedActivity|mFocusedApp' | head -n 1; "
             "echo '===IPDNS==='; ip -4 addr show 2>/dev/null | grep 'inet ' | grep -v '127.0.0.1'; "
@@ -132,47 +135,87 @@ class OSFeaturesHandler:
             data_map[parts[i].strip()] = parts[i + 1].strip()
         return data_map
 
+    def scan_hidden_and_cache_items(self, device_id):
+        """Mengambil daftar file/folder tersembunyi (.*) serta direktori cache di penyimpanan HP secara nyata."""
+        cmd = (
+            "echo '===HIDDEN_SD==='; "
+            "find /sdcard -name '.*' ! -name '.' ! -name '..' 2>/dev/null | head -n 250; "
+            "echo '===CACHE_DIRS==='; "
+            "find /sdcard/Android/data -maxdepth 2 -type d -iname '*cache*' 2>/dev/null | head -n 120; "
+            "echo '===TMP_CACHE==='; "
+            "ls -la /data/local/tmp /sdcard/Download 2>/dev/null | head -n 80; "
+            "echo '===CACHE_SIZE==='; "
+            "du -sh /sdcard/Android/data/*/cache /sdcard/.cache 2>/dev/null | sort -rh | head -n 25"
+        )
+        raw = self.run_adb_func(device_id, args=["shell", cmd], timeout=14)
+        sections = {}
+        curr = None
+        for line in raw.splitlines():
+            s = line.strip()
+            if s.startswith("===") and s.endswith("==="):
+                curr = s.strip("=")
+                sections[curr] = []
+            elif curr and s:
+                sections[curr].append(s)
+
+        return {
+            "hidden_items": sections.get("HIDDEN_SD", []),
+            "cache_dirs": sections.get("CACHE_DIRS", []),
+            "cache_sizes": sections.get("CACHE_SIZE", []),
+            "tmp_items": sections.get("TMP_CACHE", []),
+        }
+
+    def clean_cache_and_temp_files(self, device_id):
+        """Membersihkan cache sistem & file sampah sementara di /sdcard/Android/data/*/cache serta /data/local/tmp."""
+        self.run_adb_func(device_id, args=["shell", "pm", "trim-caches", "2048M"], timeout=15)
+        cleanup_cmd = (
+            "rm -rf /sdcard/Android/data/*/cache/* /sdcard/.thumbnails/* 2>/dev/null; "
+            "find /data/local/tmp -maxdepth 1 -type f ! -name 'remote_capture_tmp.mp4' -delete 2>/dev/null; "
+            "echo 'DONE'"
+        )
+        return self.run_adb_func(device_id, args=["shell", cleanup_cmd], timeout=12)
+
+    def run_deep_doctor_scan(self, device_id):
+        """Pemeriksaan menyeluruh real-time non-root untuk mendeteksi akar masalah, aktivitas latar, & indikator keamanan."""
+        cmd = (
+            "echo '===RUNNING_APPS==='; "
+            "dumpsys activity processes 2>/dev/null | grep -E 'Proc #|ProcessRecord' | head -n 35; "
+            "echo '===WAKELOCKS==='; "
+            "dumpsys power 2>/dev/null | grep -E 'PARTIAL_WAKE_LOCK|FULL_WAKE_LOCK|SCREEN_DIM_WAKE_LOCK' | head -n 15; "
+            "echo '===TETHER==='; "
+            "ip addr show 2>/dev/null | grep -E 'ap0|swlan|rndis|wlan1|tun0|tap0'; "
+            "echo '===ANIM==='; "
+            "settings get global window_animation_scale; "
+            "settings get global transition_animation_scale; "
+            "settings get global animator_duration_scale; "
+            "echo '===DOZE_TIMEOUT==='; "
+            "echo \"TIMEOUT=$(settings get system screen_off_timeout 2>/dev/null)\"; "
+            "dumpsys deviceidle 2>/dev/null | grep -E 'mState=|mScreenOn=' | head -n 4; "
+            "echo '===ACCESSIBILITY==='; "
+            "settings get secure enabled_accessibility_services 2>/dev/null; "
+            "echo '===DEVICE_ADMIN==='; "
+            "dumpsys device_policy 2>/dev/null | grep -E 'ComponentInfo|Active Admins' | head -n 15; "
+            "echo '===PROXY_ADB==='; "
+            "echo \"HTTP_PROXY=$(settings get global http_proxy 2>/dev/null)\"; "
+            "echo \"ADB_WIFI=$(settings get global adb_wifi_enabled 2>/dev/null)\"; "
+            "echo \"ADB_TCP=$(getprop service.adb.tcp.port 2>/dev/null)\"; "
+            "echo '===SIDELOAD==='; "
+            "pm list packages -i 2>/dev/null | grep -v 'installer=com.android.vending' | head -n 30"
+        )
+        return self.run_adb_func(device_id, args=["shell", cmd], timeout=10)
 
     def get_process_table(self, device_id):
-        """Mengambil tabel proses real-time (top) dan total beban CPU (%)."""
+        """Mengambil tabel proses real-time (ps -A) dan total beban CPU (%)."""
         processes = []
         total_cpu_usage = 0.0
         try:
-            output_top = self.run_adb_func(device_id, args=["shell", "top", "-n", "1", "-b"], timeout=4)
-            if not output_top:
-                output_top = self.run_adb_func(device_id, args=["shell", "top", "-n", "1"], timeout=4)
-            if not output_top:
-                return [], 0.0
-
-            header_found = False
-            for line in output_top.splitlines():
-                line_str = line.strip()
-                if not line_str:
+            output_ps = self.run_adb_func(device_id, args=["shell", "ps", "-A", "-o", "PID,USER,S,PRI,NI,VSZ,RSS,%CPU,%MEM,TIME,ARGS"], timeout=5)
+            lines = output_ps.splitlines()
+            for line in lines[1:]:
+                parts = line.strip().split(None, 10)
+                if len(parts) < 11 or not parts[0].isdigit():
                     continue
-
-                if "PID" in line_str and (
-                    "USER" in line_str or "ARGS" in line_str or "NAME" in line_str or "CPU" in line_str
-                ):
-                    header_found = True
-                    continue
-
-                if not header_found:
-                    continue
-
-                tokens = line_str.split(None, 11)
-                if len(tokens) >= 12:
-                    pid, user, pr, ni, virt, res, shr, stat, cpu, mem, time_val, cmd = tokens
-                elif len(tokens) >= 9:
-                    pid, user = tokens[0], tokens[1]
-                    cpu, mem = tokens[2], tokens[3]
-                    cmd = tokens[-1]
-                    pr, ni, virt, res, shr, stat, time_val = "-", "-", "-", "-", "-", "S", "-"
-                else:
-                    continue
-
-                if not pid.isdigit():
-                    continue
-
+                pid, user, stat, pr, ni, vsz, rss, cpu, mem, time_val, cmd = parts
                 try:
                     total_cpu_usage += float(cpu.replace("%", "").strip())
                 except ValueError:
@@ -180,7 +223,7 @@ class OSFeaturesHandler:
 
                 if stat.startswith("R"):
                     status_display = "Aktif Berjalan (R)"
-                elif stat.startswith("S") or stat.startswith("D"):
+                elif stat.startswith(("S", "D", "I")):
                     status_display = "Siaga / Tidur (S)"
                 elif stat.startswith("T"):
                     status_display = "Ditahan (T)"
@@ -191,15 +234,11 @@ class OSFeaturesHandler:
 
                 cpu_pct = cpu if cpu.endswith("%") else cpu + "%"
                 mem_pct = mem if mem.endswith("%") else mem + "%"
-
-                processes.append(
-                    (pid, user, status_display, pr, ni, virt, res, shr, cpu_pct, mem_pct, time_val, cmd)
-                )
+                processes.append((pid, user, status_display, pr, ni, vsz, rss, "-", cpu_pct, mem_pct, time_val, cmd))
         except Exception:
             pass
 
-        return processes, min(100.0, total_cpu_usage / 4.0)
-
+        return processes, min(100.0, total_cpu_usage)
 
     def parse_app_meminfo_friendly(self, device_id, pkg_name):
         """Mengolah raw data dumpsys meminfo menjadi tabel komponen memori ramah pemula (dalam MB)."""
@@ -233,7 +272,6 @@ class OSFeaturesHandler:
 
         return rows, raw
 
-
     def ping_internet_from_phone(self, device_id):
         """Menguji latensi internet (Ping) langsung dari HP ke 8.8.8.8."""
         try:
@@ -246,7 +284,6 @@ class OSFeaturesHandler:
             return "Tidak ada balasan (Cek kuota/koneksi HP)"
         except Exception:
             return "Gagal Ping (HP sedang offline)"
-
 
     def set_power_saver_mode(self, device_id, enable=True):
         """Mengaktifkan atau menonaktifkan Mode Hemat Daya (Battery Saver) di HP."""
@@ -261,6 +298,38 @@ class OSFeaturesHandler:
         """Mengatur tingkat kecerahan layar HP (0 - 255) untuk menghemat baterai."""
         self.run_adb_func(device_id, args=["shell", "settings", "put", "system", "screen_brightness_mode", "0"], timeout=3)
         self.run_adb_func(device_id, args=["shell", "settings", "put", "system", "screen_brightness", str(level_0_to_255)], timeout=3)
+
+    def set_screen_timeout_ms(self, device_id, timeout_ms=30000):
+        """Mengatur batas waktu mati layar otomatis (ms) agar baterai tidak boros."""
+        self.run_adb_func(device_id, args=["shell", "settings", "put", "system", "screen_off_timeout", str(int(timeout_ms))], timeout=4)
+
+    def set_animation_scale(self, device_id, scale="0.5"):
+        """Mempercepat animasi sistem Android agar HP terasa ringan & responsif."""
+        for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+            self.run_adb_func(device_id, args=["shell", "settings", "put", "global", key, str(scale)], timeout=4)
+
+    def reset_suspicious_proxy_and_tcp_adb(self, device_id):
+        """Mereset HTTP proxy global & mematikan port TCP ADB bila aktif."""
+        self.run_adb_func(device_id, args=["shell", "settings", "put", "global", "http_proxy", ":0"], timeout=5)
+        try:
+            self.run_adb_func(device_id, args=["shell", "setprop", "service.adb.tcp.port", "-1"], timeout=5)
+        except Exception:
+            pass
+
+    def hibernate_all_background_third_party(self, device_id, except_pkg=""):
+        """Menidurkan aplikasi pihak ketiga yang tidak sedang dibuka di layar."""
+        out = self.run_adb_func(device_id, args=["shell", "pm", "list", "packages", "-3"], timeout=10)
+        count = 0
+        for line in out.splitlines():
+            if line.startswith("package:"):
+                pkg = line.replace("package:", "").strip()
+                if pkg and pkg != except_pkg:
+                    try:
+                        self.run_adb_func(device_id, args=["shell", "am", "set-inactive", pkg, "true"], timeout=3)
+                        count += 1
+                    except Exception:
+                        pass
+        return count
 
     def set_app_standby_state(self, device_id, pkg_name, hibernate=True):
         """Menidurkan atau membangunkan aplikasi latar belakang."""
@@ -281,32 +350,41 @@ class OSFeaturesHandler:
         escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace(" ", "%s")
         self.run_adb_func(device_id, args=["shell", "input", "text", f'"{escaped}"'], timeout=6)
 
-    def list_android_directory(self, device_id, path="/sdcard"):
-        """Menjelajahi isi direktori HP dengan format ls -la."""
+    def list_android_directory(self, device_id, path="/sdcard", include_hidden=True):
+        """Menjelajahi isi direktori HP dengan format ls -la (termasuk file/folder tersembunyi)."""
         entries = []
-        try:
-            out = self.run_adb_func(device_id, args=["shell", "ls", "-la", path], timeout=6)
-            for line in out.splitlines():
-                line = line.strip()
-                if not line or line.startswith("total"):
+        flag = "-la" if include_hidden else "-l"
+        out = self.run_adb_func(device_id, args=["shell", "ls", flag, path], timeout=6)
+        for line in out.splitlines():
+            line = line.strip()
+            if not line or line.startswith("total"):
+                continue
+            parts = line.split(None, 7)
+            if len(parts) >= 8:
+                perms, _, _, _, size, date_str, time_str, name = parts
+                if name in (".", ".."):
                     continue
-                parts = line.split(None, 7)
-                if len(parts) >= 8:
-                    perms, _, _, _, size, date_str, time_str, name = parts
-                    if name in (".", ".."):
-                        continue
-                    ftype = "Folder Direktori" if perms.startswith("d") else ("File Link" if perms.startswith("l") else "File Biasa")
-                    entries.append((ftype, name, size, f"{date_str} {time_str}", perms))
-        except Exception as exc:
-            raise RuntimeError(f"Gagal membuka direktori {path}: {exc}")
+                is_hid = name.startswith(".")
+                if perms.startswith("d"):
+                    ftype = "Folder Tersembunyi" if is_hid else "Folder Direktori"
+                elif perms.startswith("l"):
+                    ftype = "File Link"
+                else:
+                    ftype = "File Tersembunyi" if is_hid else "File Biasa"
+                entries.append((ftype, name, size, f"{date_str} {time_str}", perms))
         return entries
+
+    def list_sdcard_top_entries(self, device_id):
+        """Mengambil daftar nama entri level teratas di /sdcard."""
+        out = self.run_adb_func(device_id, args=["shell", "ls", "-1A", "/sdcard"], timeout=6)
+        return [ln.strip() for ln in out.splitlines() if ln.strip()]
 
     def delete_android_path(self, device_id, target_path):
         """Menghapus file/folder di HP dengan proteksi direktori utama."""
-        safe_blocked = ("/", "/sdcard", "/sdcard/", "/system", "/data", "/storage", "/storage/emulated/0")
+        safe_blocked = ("/", "/sdcard", "/system", "/data", "/storage", "/storage/emulated/0")
         if target_path.rstrip("/") in safe_blocked:
             raise RuntimeError("Akses ditolak: Direktori utama sistem tidak boleh dihapus!")
-        self.run_adb_func(device_id, args=["shell", "rm", "-rf", f'"{target_path}"'], timeout=10)
+        self.run_adb_func(device_id, args=["shell", "rm", "-rf", target_path], timeout=10)
 
     def get_package_detail(self, device_id, pkg_name):
         """Mengambil atribut utama paket aplikasi."""
@@ -317,5 +395,3 @@ class OSFeaturesHandler:
             if any(k in s for k in ("versionName=", "versionCode=", "codePath=", "dataDir=", "firstInstallTime=")):
                 details.append(s)
         return "\n".join(details[:10]) if details else "Detail paket tidak ditemukan."
-
-
