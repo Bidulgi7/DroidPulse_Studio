@@ -11,7 +11,14 @@ from collections import deque
 from datetime import datetime
 from tkinter import ttk, filedialog, messagebox, simpledialog, font as tkfont
 
-from adb_helper import run_adb_cmd, run_adb_binary, get_adb_devices, start_adb_stream
+from adb_helper import (
+    run_adb_cmd,
+    run_adb_binary,
+    get_adb_devices,
+    start_adb_stream,
+    detect_ios_devices,
+    get_ios_basic_info,
+)
 from os_features import OSFeaturesHandler
 
 APP_TITLE = "DROIDPULSE STUDIO"
@@ -29,6 +36,13 @@ THEMES = {
         "border": "#CBD5E1",
         "term_bg": "#10141D",
         "term_fg": "#A8FF60",
+        "hero_border": "#059669",
+        "hero_badge_fg": "#047857",
+        "hero_ctx_fg": "#1D4ED8",
+        "btn_sec_bg": "#E2E8F0",
+        "btn_sec_hover": "#CBD5E1",
+        "btn_sec_fg": "#0F172A",
+        "btn_sec_border": "#94A3B8",
     },
     "dark": {
         "bg": "#1E1E1E",
@@ -42,6 +56,13 @@ THEMES = {
         "border": "#3F3F46",
         "term_bg": "#121214",
         "term_fg": "#4ADE80",
+        "hero_border": "#10B981",
+        "hero_badge_fg": "#34D399",
+        "hero_ctx_fg": "#60A5FA",
+        "btn_sec_bg": "#334155",
+        "btn_sec_hover": "#475569",
+        "btn_sec_fg": "#F1F5F9",
+        "btn_sec_border": "#475569",
     },
 }
 
@@ -303,6 +324,47 @@ class RemoteControlApp:
         self.prev_tx_bytes = None
         self.total_session_bytes = 0
         self.prev_net_time = time.monotonic()
+        
+        # Tambahkan di dalam RemoteControlApp.__init__:
+        self.drag_selecting = False
+        self.drag_anchor_item = None
+        self.include_hidden_files_var = tk.BooleanVar(value=True)
+
+        self.qc_serial_no = tk.StringVar(value="Belum dipindai (klik 'Cek Kelayakan HP Baru')")
+        self.qc_build_info = tk.StringVar(value="-")
+        self.qc_bootloader_state = tk.StringVar(value="-")
+        self.qc_root_status = tk.StringVar(value="-")
+        self.qc_battery_full_cap = tk.StringVar(value="-")
+        self.qc_cameras_info = tk.StringVar(value="-")
+        self.qc_sensors_info = tk.StringVar(value="-")
+        self.qc_biometric_sim_info = tk.StringVar(value="-")
+        self.qc_summary_verdict = tk.StringVar(value="Belum dicek")
+        
+        self.latest_metrics = {
+            "cpu_pct": 0.0,
+            "mem_pct": 0.0,
+            "swap_pct": 0.0,
+            "drv_pct": 0.0,
+            "bat_pct": 0.0,
+            "bat_temp": 0.0,
+            "soc_temp": 0.0,
+            "bat_status": "-",
+            "ma_val": None,
+            "power_saver": False,
+            "brightness": 0,
+            "screen_timeout_ms": 60000,
+            "uptime_sec": 0,
+            "brand_model": "",
+            "signal_dbm": None,
+            "ios_devices": [],
+        }
+        
+        self.latest_metrics.update({
+            "brand_raw": "",
+            "screen_timeout_ms": 60000,
+            "uptime_sec": 0,
+            "ios_devices": [],
+        })
 
         # Filter Search Vars
         self.app_search_var = tk.StringVar()
@@ -377,6 +439,17 @@ class RemoteControlApp:
         self.remote_text_input = tk.StringVar()
         self.clipboard_preview = tk.StringVar(value="(Belum ada teks clipboard ditarik dari HP)")
         self.current_android_path = tk.StringVar(value="/sdcard")
+        
+        self.diagnosis_executed = False
+        self.active_prescriptions = []
+
+        self.doc_health_score = tk.StringVar(value="Belum Didiagnosa")
+        self.doc_verdict_title = tk.StringVar(value="Siap Melakukan Diagnosa Perangkat")
+        self.doc_verdict_desc = tk.StringVar(
+            value="Tekan tombol '🩺 Mulai Diagnosa HP Sekarang' terlebih dahulu untuk memeriksa kondisi perangkat yang terhubung, cache & file tersembunyi, serta indikator keamanan."
+        )
+        self.doc_primary_btn_text = tk.StringVar(value="🩺 Mulai Diagnosa HP Sekarang")
+        self.doc_device_context = tk.StringVar(value="Target Perangkat: Menunggu pemilihan perangkat...")
 
         self.nav_buttons = {}
 
@@ -458,21 +531,29 @@ class RemoteControlApp:
             bordercolor=[("active", t["accent"])],
         )
 
-        # Variasi tombol berwarna 
         btn_styles = [
-            ("Action.TButton", btn_bg, t["fg"], btn_hover),
-            ("Accent.TButton", t["accent"], "#0F172A" if mode == "dark" else "#FFFFFF", accent_hover),
+            ("Action.TButton", btn_bg, t["btn_sec_fg"], btn_hover, (10, 7), 9, btn_border),
+            ("Primary.TButton", "#2563EB", "#FFFFFF", "#1D4ED8", (10, 7), 9, "#1D4ED8"),
+            ("Accent.TButton", t["accent"], "#FFFFFF", "#1E40AF" if mode == "light" else "#3B82F6", (10, 7), 9, t["accent"]),
+            ("Success.TButton", "#15803D" if mode == "light" else "#16A34A", "#FFFFFF", "#166534", (10, 7), 9, "#15803D"),
+            ("Danger.TButton", "#B91C1C" if mode == "light" else "#DC2626", "#FFFFFF", "#991B1B", (10, 7), 9, "#B91C1C"),
+            ("DoctorHero.TButton", "#047857" if mode == "light" else "#059669", "#FFFFFF", "#065F46", (16, 11), 10, "#047857"),
         ]
-        for s_name, bg_c, fg_c, act_c in btn_styles:
+        for s_name, bg_c, fg_c, act_c, pad_xy, f_size, b_col in btn_styles:
             self.style.configure(
                 s_name,
                 background=bg_c,
                 foreground=fg_c,
-                borderwidth=0,
-                padding=(16, 10),
-                font=("DejaVu Sans", 10, "bold"),
+                bordercolor=b_col,
+                lightcolor=bg_c,
+                darkcolor=bg_c,
+                borderwidth=1,
+                padding=pad_xy,
+                font=("DejaVu Sans", f_size, "bold"),
             )
             self.style.map(s_name, background=[("active", act_c)], foreground=[("active", "#FFFFFF")])
+            
+            
 
         # 3. Kotak Input (Entry) & Dropdown (Combobox)
         self.style.configure(
@@ -501,7 +582,7 @@ class RemoteControlApp:
             selectbackground=[("readonly", t["card_bg"])],
             selectforeground=[("readonly", t["fg"])],
         )
-
+        
         self.root.option_add("*TCombobox*Listbox.background", t["card_bg"])
         self.root.option_add("*TCombobox*Listbox.foreground", t["fg"])
         self.root.option_add("*TCombobox*Listbox.selectBackground", t["accent"])
@@ -589,7 +670,7 @@ class RemoteControlApp:
 
     def _highlight_active_nav(self):
         t = THEMES[self.current_theme]
-        active = getattr(self, "active_page", "Dashboard")
+        active = getattr(self, "active_page", "Doctor HP")
         for key, btn in self.nav_buttons.items():
             if key == active:
                 btn.configure(
@@ -687,6 +768,7 @@ class RemoteControlApp:
         ttk.Label(sidebar, text="MENU RESOURCE & KONTROL", font=("DejaVu Sans", 12, "bold"), style="Side.TLabel").pack(anchor="w", padx=12, pady=(10, 6))
 
         menu_items = [
+            ("🩺 Dokter HP & Solusi 1-Klik", "Dokter HP"),
             ("🧠 Processor & Spesifikasi", "Dashboard"),
             ("📦 Apps & Kontrol", "Aplikasi & Paket"),
             ("⚡ Processes (PM RT)", "PM RT (Proses & CPU)"),
@@ -723,6 +805,7 @@ class RemoteControlApp:
 
         self.pages = {}
         page_builders = [
+            ("Dokter HP", self._build_doctor_page),
             ("Dashboard", self._build_processor_page),
             ("Manajemen Memori", self._build_memory_page),
             ("GPU & Grafik", self._build_gpu_page),
@@ -736,6 +819,7 @@ class RemoteControlApp:
         ]
 
         scrollable_pages = {
+            "Dokter HP",
             "Dashboard",
             "GPU & Grafik",
             "Monitor Jaringan",
@@ -754,8 +838,8 @@ class RemoteControlApp:
                 self.pages[name] = page_frame
                 builder(page_frame)
 
-        self.active_page = "Dashboard"
-        self.switch_page("Dashboard")
+        self.active_page = "Dokter HP"
+        self.switch_page("Dokter HP")
         
     def _add_info_box(self, parent, title, desc):
         box = ttk.LabelFrame(parent, text=f"💡 Petunjuk: {title}", padding=10)
@@ -857,6 +941,25 @@ class RemoteControlApp:
             line_color="#3B82F6", fill_color="#1D3557", unit="%", height=700    
         )
         self.cpu_sparkline.pack(fill="x", pady=(0, 8))
+        
+        ttk.Button(
+            parent,
+            text="🔍 Cek Kelayakan HP Baru (QC)",
+            style="Primary.TButton",
+            command=self.scan_new_phone_qc_button,
+        ).pack(fill="x", pady=(4, 0))
+
+        self._add_properties_card(parent, "🆕 Pengecekan HP Baru (QC & Integritas)", [
+            ("Ringkasan QC:", self.qc_summary_verdict),
+            ("Nomor Seri (Serial):", self.qc_serial_no),
+            ("Build & Tanggal:", self.qc_build_info),
+            ("Bootloader / Verified Boot:", self.qc_bootloader_state),
+            ("Status Root (`su`):", self.qc_root_status),
+            ("Kapasitas Baterai Penuh:", self.qc_battery_full_cap),
+            ("Kamera:", self.qc_cameras_info),
+            ("Sensor:", self.qc_sensors_info),
+            ("SIM & Biometrik:", self.qc_biometric_sim_info),
+        ])
 
         self._add_properties_card(parent, "⚙️ Spesifikasi Lengkap Prosesor & Sistem Operasi", [
             ("Status Koneksi USB:", self.dashboard_connection),
@@ -872,7 +975,1044 @@ class RemoteControlApp:
             ("Waktu Nyala (Uptime):", self.dashboard_uptime),
             ("Aplikasi Aktif di Layar:", self.live_foreground_app),
         ])
+    
+    # =========================================================================
+    # HALAMAN 2: DOCTOR HP
+    # =========================================================================
+    
+    def _build_doctor_page(self, parent):
+        t = THEMES[self.current_theme]
+        self._add_info_box(
+            parent,
+            "Dokter HP (Diagnosa Real-Time, Cache & File Tersembunyi, serta Keamanan)",
+            "Tekan tombol '🩺 Mulai Diagnosa HP Sekarang' untuk membaca kondisi perangkat secara langsung. Seluruh hasil pengecekan ditampilkan apa adanya, dengan poin yang memerlukan langkah lanjutan ditempatkan di bagian paling atas."
+        )
 
+        hero = tk.Frame(
+            parent,
+            bg=t["card_bg"],
+            highlightbackground=t["hero_border"],
+            highlightthickness=2,
+            padx=16,
+            pady=14,
+        )
+        hero.pack(fill="x", pady=(0, 12))
+        self.doc_hero_card = hero
+        self.doc_hero_labels = []
+
+        top_row = tk.Frame(hero, bg=t["card_bg"])
+        top_row.pack(fill="x")
+        self.doc_hero_labels.append(top_row)
+
+        self.doc_badge_lbl = tk.Label(
+            top_row,
+            text="🩺 PUSAT DIAGNOSA & TINDAKAN DOKTER HP",
+            font=("DejaVu Sans", 10, "bold"),
+            fg=t["hero_badge_fg"],
+            bg=t["card_bg"],
+        )
+        self.doc_badge_lbl.pack(side="left")
+        self.doc_hero_labels.append(self.doc_badge_lbl)
+
+        self.doc_score_lbl = tk.Label(
+            top_row,
+            textvariable=self.doc_health_score,
+            font=("DejaVu Sans", 14, "bold"),
+            fg=t["hero_badge_fg"],
+            bg=t["card_bg"],
+        )
+        self.doc_score_lbl.pack(side="right")
+        self.doc_hero_labels.append(self.doc_score_lbl)
+
+        self.doc_ctx_lbl = tk.Label(
+            hero,
+            textvariable=self.doc_device_context,
+            font=("DejaVu Sans", 10, "bold"),
+            fg=t["hero_ctx_fg"],
+            bg=t["card_bg"],
+            anchor="w",
+            justify="left",
+        )
+        self.doc_ctx_lbl.pack(fill="x", pady=(6, 4))
+        self.doc_hero_labels.append(self.doc_ctx_lbl)
+
+        self.doc_title_lbl = tk.Label(
+            hero,
+            textvariable=self.doc_verdict_title,
+            font=("DejaVu Sans", 12, "bold"),
+            fg=t["fg"],
+            bg=t["card_bg"],
+            anchor="w",
+            justify="left",
+        )
+        self.doc_title_lbl.pack(fill="x", pady=(2, 4))
+        self.doc_hero_labels.append(self.doc_title_lbl)
+
+        self.doc_desc_lbl = tk.Label(
+            hero,
+            textvariable=self.doc_verdict_desc,
+            font=("DejaVu Sans", 10),
+            fg=t["muted"],
+            bg=t["card_bg"],
+            anchor="w",
+            justify="left",
+        )
+        self.doc_desc_lbl.pack(fill="x", pady=(0, 12))
+        self.doc_hero_labels.append(self.doc_desc_lbl)
+
+        hero.bind("<Configure>", lambda e: [
+            self.doc_ctx_lbl.configure(wraplength=max(280, e.width - 40)),
+            self.doc_title_lbl.configure(wraplength=max(280, e.width - 40)),
+            self.doc_desc_lbl.configure(wraplength=max(280, e.width - 40)),
+            self._refresh_active_scroll(),
+        ])
+
+        self.btn_doctor_diagnose = ttk.Button(
+            hero,
+            textvariable=self.doc_primary_btn_text,
+            style="DoctorHero.TButton",
+            command=self.start_full_diagnosis,
+        )
+        self.btn_doctor_diagnose.pack(fill="x", pady=(0, 8))
+
+        self.btn_doctor_one_click = ttk.Button(
+            hero,
+            text="⚡ Terapkan Semua Solusi Otomatis (1-Klik Perbaikan)",
+            style="Primary.TButton",
+            command=self.execute_doctor_one_click_fix,
+        )
+        self.btn_doctor_one_click.pack(fill="x")
+
+        self.doc_results_container = ttk.Frame(parent)
+
+        quick_box = ttk.LabelFrame(self.doc_results_container, text="💊 Langkah Penyelesaian Cepat di Aplikasi", padding=12)
+        quick_box.pack(fill="x", pady=(0, 12))
+        quick_box.columnconfigure(0, weight=1, uniform="doc_q2")
+        quick_box.columnconfigure(1, weight=1, uniform="doc_q2")
+
+        quick_grid = [
+            (0, 0, "❄️ Dinginkan HP & Mode Hemat Daya", "Success.TButton", self.action_cool_and_save_battery),
+            (0, 1, "🚀 Legakan RAM & Tidurkan App Latar", "Primary.TButton", self.action_boost_ram_and_cache),
+            (1, 0, "🧹 Bersihkan Cache & Sampah Tersembunyi", "Action.TButton", self.action_clean_hidden_and_cache),
+            (1, 1, "⚡ Percepat Animasi (0.5x) & Timeout Layar", "Action.TButton", self.action_speedup_animations),
+            (2, 0, "🛡️ Reset Proxy Aneh & Matikan TCP ADB", "Danger.TButton", self.action_reset_proxy_and_tcp_adb),
+            (2, 1, "📶 Segarkan Jaringan & Tes Ping", "Action.TButton", self.action_refresh_network),
+        ]
+        for r_i, c_i, txt, st, cmd in quick_grid:
+            ttk.Button(quick_box, text=txt, style=st, command=cmd).grid(
+                row=r_i,
+                column=c_i,
+                sticky="ew",
+                padx=(0 if c_i == 0 else 6, 6 if c_i == 0 else 0),
+                pady=(0 if r_i == 0 else 6, 0),
+            )
+
+        self.doc_findings_frame = ttk.LabelFrame(
+            self.doc_results_container,
+            text="📋 Semua Hasil Pengecekan Real-Time (Perlu Tindakan di Atas, Aman/Normal di Bawah)",
+            padding=12,
+        )
+        self.doc_findings_frame.pack(fill="x", pady=(0, 12))
+
+        self.doc_cards_container = ttk.Frame(self.doc_findings_frame)
+        self.doc_cards_container.pack(fill="x")
+        self.doc_finding_cards = []
+
+        sec_box = ttk.LabelFrame(
+            self.doc_results_container,
+            text="🕵️ Laporan Real-Time Cache, File Tersembunyi & Keamanan Perangkat",
+            padding=12,
+        )
+        sec_box.pack(fill="x", pady=(0, 12))
+        self.sec_report_box = tk.Text(sec_box, wrap="word", font=("DejaVu Sans Mono", 9), height=14, bd=0, highlightthickness=0)
+        self.sec_report_box.pack(fill="x")
+
+    def _get_finding_palette(self, status_lbl, needs_act, mode):
+        is_crit = any(k in status_lbl for k in ("KRITIS", "PENUH", "PANAS", "RISIKO"))
+        if is_crit:
+            return (
+                "#DC2626" if mode == "light" else "#EF4444",
+                "#B91C1C" if mode == "light" else "#F87171",
+                "#FEF2F2" if mode == "light" else "#2A2A2D",
+            )
+        if needs_act:
+            return (
+                "#D97706" if mode == "light" else "#F59E0B",
+                "#B45309" if mode == "light" else "#FBBF24",
+                "#FFFBEB" if mode == "light" else "#2A2A2D",
+            )
+        return (
+            "#059669" if mode == "light" else "#10B981",
+            "#047857" if mode == "light" else "#34D399",
+            "#ECFDF5" if mode == "light" else "#2A2A2D",
+        )
+
+    def _render_finding_cards(self, findings):
+        for child in self.doc_cards_container.winfo_children():
+            child.destroy()
+        self.doc_finding_cards.clear()
+
+        ordered = sorted(findings, key=lambda x: (0 if x.get("needs_action") else 1))
+        mode = self.current_theme
+        t = THEMES[mode]
+        avail_w = max(320, self.doc_findings_frame.winfo_width() - 60)
+
+        for item in ordered:
+            aspect = item["aspect"]
+            cond = item["condition"]
+            status_lbl = item["status"]
+            guide_sol = item["guide_solution"]
+            action_cb = item.get("action_cb")
+            action_txt = item.get("action_txt", "Terapkan Solusi")
+            needs_act = bool(item.get("needs_action"))
+
+            border_col, badge_col, card_bg = self._get_finding_palette(status_lbl, needs_act, mode)
+
+            card = tk.Frame(
+                self.doc_cards_container,
+                bg=card_bg,
+                highlightbackground=border_col,
+                highlightthickness=2 if needs_act else 1,
+                padx=14,
+                pady=10,
+            )
+            card.pack(fill="x", pady=(0, 8))
+
+            head_row = tk.Frame(card, bg=card_bg)
+            head_row.pack(fill="x")
+
+            lbl_badge = tk.Label(
+                head_row,
+                text=status_lbl,
+                font=("DejaVu Sans", 9, "bold"),
+                bg=card_bg,
+                fg=badge_col,
+                anchor="e",
+            )
+            lbl_badge.pack(side="right", padx=(8, 0))
+
+            prefix_tag = "[PERLU TINDAKAN] " if needs_act else "[TERPANTAU] "
+            lbl_title = tk.Label(
+                head_row,
+                text=f"{prefix_tag}{aspect} | {cond}",
+                font=("DejaVu Sans", 10, "bold"),
+                bg=card_bg,
+                fg=t["fg"],
+                anchor="w",
+                justify="left",
+                wraplength=max(220, avail_w - 170),
+            )
+            lbl_title.pack(side="left", fill="x", expand=True)
+
+            lbl_body = tk.Label(
+                card,
+                text=guide_sol,
+                font=("DejaVu Sans", 10),
+                bg=card_bg,
+                fg=t["fg"],
+                anchor="w",
+                justify="left",
+                wraplength=avail_w,
+            )
+            lbl_body.pack(fill="x", pady=(6, 6 if action_cb else 0))
+
+            if action_cb:
+                ttk.Button(card, text=f"🔧 {action_txt}", style="Action.TButton", command=action_cb).pack(anchor="w")
+
+            self.doc_finding_cards.append({
+                "card": card,
+                "head_row": head_row,
+                "title": lbl_title,
+                "body": lbl_body,
+                "badge": lbl_badge,
+                "status_lbl": status_lbl,
+                "needs_act": needs_act,
+            })
+
+        def _update_card_wraps(event):
+            new_w = max(300, event.width - 60)
+            for c_info in self.doc_finding_cards:
+                if c_info["body"].winfo_exists():
+                    c_info["body"].configure(wraplength=new_w)
+                if c_info["title"].winfo_exists():
+                    c_info["title"].configure(wraplength=max(200, new_w - 170))
+            self._refresh_active_scroll()
+
+        self.doc_findings_frame.bind("<Configure>", _update_card_wraps)
+        self.root.after(40, self._refresh_active_scroll)
+
+    def _restyle_doctor_cards(self):
+        mode = self.current_theme
+        t = THEMES[mode]
+        for card_info in self.doc_finding_cards:
+            border_col, badge_col, card_bg = self._get_finding_palette(
+                card_info["status_lbl"], card_info["needs_act"], mode
+            )
+            card = card_info["card"]
+            head_row = card_info["head_row"]
+            lbl_title = card_info["title"]
+            lbl_body = card_info["body"]
+            lbl_badge = card_info["badge"]
+            card.configure(bg=card_bg, highlightbackground=border_col)
+            head_row.configure(bg=card_bg)
+            lbl_title.configure(bg=card_bg, fg=t["fg"])
+            lbl_body.configure(bg=card_bg, fg=t["fg"])
+            lbl_badge.configure(bg=card_bg, fg=badge_col)
+
+    def _refresh_active_scroll(self):
+        pg = self.pages.get(getattr(self, "active_page", ""))
+        if hasattr(pg, "refresh_scroll_region"):
+            pg.refresh_scroll_region()
+
+    def start_full_diagnosis(self):
+        """Dijalankan saat pengguna menekan tombol Diagnosa: memeriksa kondisi nyata perangkat & memunculkan hasil."""
+        dev_id = self.device.get().strip()
+        ios_devs = self.latest_metrics.get("ios_devices", [])
+
+        if not dev_id and not ios_devs:
+            self.refresh_devices(silent=False)
+            dev_id = self.device.get().strip()
+            ios_devs = self.latest_metrics.get("ios_devices", [])
+            if not dev_id and not ios_devs:
+                messagebox.showinfo(
+                    "Belum Ada Perangkat",
+                    "Hubungkan HP Android via kabel USB (aktifkan USB Debugging) atau sambungkan iPhone/iOS, lalu klik 'Mulai Diagnosa HP Sekarang'.",
+                    parent=self.root,
+                )
+                return
+
+        self.status.set("🩺 Sedang melakukan diagnosa menyeluruh ke perangkat...")
+
+        def _worker():
+            try:
+                if dev_id:
+                    deep_raw = self.os_handler.run_deep_doctor_scan(dev_id)
+                    hc_data = self.os_handler.scan_hidden_and_cache_items(dev_id)
+                    self.root.after(0, lambda d_raw=deep_raw, h_data=hc_data: (
+                        self._apply_android_diagnosis(dev_id, d_raw, h_data)
+                    ))
+                elif ios_devs:
+                    ios_infos = []
+                    for d in ios_devs:
+                        b_info = get_ios_basic_info(d["udid"]) if d.get("source") == "idevice_id" else {}
+                        ios_infos.append({"dev": d, "info": b_info})
+                    self.root.after(0, lambda info_list=ios_infos: (
+                        self._apply_ios_diagnosis(info_list)
+                    ))
+            except Exception as exc:
+                self.root.after(0, lambda err=exc: self.show_error("Gagal Menjalankan Diagnosa", err))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _apply_android_diagnosis(self, device_id, deep_raw, hc_data):
+        """Membangun diagnosa & laporan nyata khusus perangkat Android yang tersambung."""
+        sections = {}
+        curr_tag = None
+        for l in deep_raw.splitlines():
+            s = l.strip()
+            if s.startswith("===") and s.endswith("==="):
+                curr_tag = s.strip("=")
+                sections[curr_tag] = []
+            elif curr_tag:
+                sections[curr_tag].append(s)
+
+        acc_raw = "\n".join(sections.get("ACCESSIBILITY", [])).strip()
+        has_acc = bool(acc_raw and acc_raw.lower() not in ("null", "none"))
+
+        adm_raw = [x for x in sections.get("DEVICE_ADMIN", []) if x]
+        has_adm = len(adm_raw) > 0
+
+        proxy_adb = sections.get("PROXY_ADB", [])
+        http_proxy = ""
+        adb_wifi = ""
+        adb_tcp = ""
+        for item in proxy_adb:
+            if item.startswith("HTTP_PROXY="):
+                http_proxy = item.split("=", 1)[1].strip()
+            elif item.startswith("ADB_WIFI="):
+                adb_wifi = item.split("=", 1)[1].strip()
+            elif item.startswith("ADB_TCP="):
+                adb_tcp = item.split("=", 1)[1].strip()
+
+        has_proxy = bool(http_proxy and http_proxy.lower() not in (":0", "null", ""))
+        has_tcp_or_wifi_adb = (adb_wifi == "1") or (bool(adb_tcp) and adb_tcp not in ("", "-1"))
+
+        tether_if = [x for x in sections.get("TETHER", []) if x]
+        has_vpn = any("tun" in x or "tap" in x for x in tether_if)
+        has_hotspot = any(k in x for x in tether_if for k in ("ap0", "swlan", "rndis", "wlan1"))
+
+        sideloads = [x for x in sections.get("SIDELOAD", []) if x]
+        has_sideload = len(sideloads) > 0
+
+        anim_vals = [x for x in sections.get("ANIM", []) if x]
+        slow_anim = any(v in ("1", "1.0", "1.5", "2", "2.0") for v in anim_vals)
+
+        timeout_ms = 60000
+        for dt_line in sections.get("DOZE_TIMEOUT", []):
+            if dt_line.startswith("TIMEOUT=") and dt_line.split("=", 1)[1].strip().isdigit():
+                timeout_ms = int(dt_line.split("=", 1)[1].strip())
+
+        wakelocks = [x for x in sections.get("WAKELOCKS", []) if x]
+        run_procs = [x for x in sections.get("RUNNING_APPS", []) if x]
+
+        hidden_items = hc_data.get("hidden_items", [])
+        cache_dirs = hc_data.get("cache_dirs", [])
+        cache_sizes = hc_data.get("cache_sizes", [])
+        hidden_cnt = len(hidden_items)
+        cache_dir_cnt = len(cache_dirs)
+
+        m = self.latest_metrics
+        score = 100
+        prescriptions = []
+        findings = []
+
+        b_temp = m["bat_temp"]
+        s_temp = m["soc_temp"]
+        if b_temp >= 41.5 or s_temp >= 68.0:
+            score -= 22
+            prescriptions.append("cool_down")
+            findings.append({
+                "needs_action": True,
+                "aspect": "🌡️ Suhu Baterai & Chipset",
+                "condition": f"Baterai {b_temp:.1f}°C | SoC {s_temp:.1f}°C",
+                "status": "🚨 PANAS",
+                "guide_solution": "Suhu tinggi terdeteksi langsung dari sensor perangkat.\nPenyelesaian: Aktifkan Mode Hemat Daya & redupkan layar, lepaskan casing saat mengisi daya, dan hindari pemakaian berat saat suhu naik.",
+                "action_cb": self.action_cool_and_save_battery,
+                "action_txt": "Dinginkan HP & Hemat Daya",
+            })
+        elif b_temp >= 38.0 or s_temp >= 58.0:
+            score -= 8
+            prescriptions.append("cool_down")
+            findings.append({
+                "needs_action": True,
+                "aspect": "🌡️ Suhu Baterai & Chipset",
+                "condition": f"Baterai {b_temp:.1f}°C | SoC {s_temp:.1f}°C",
+                "status": "⚠️ HANGAT",
+                "guide_solution": "Suhu perangkat mulai meningkat dari suhu ideal.\nPenyelesaian: Redupkan kecerahan layar dan batasi aplikasi latar belakang bila HP terasa hangat.",
+                "action_cb": self.action_cool_and_save_battery,
+                "action_txt": "Redupkan & Hemat Daya",
+            })
+        else:
+            findings.append({
+                "needs_action": False,
+                "aspect": "🌡️ Suhu Baterai & Chipset",
+                "condition": f"Baterai {b_temp:.1f}°C | SoC {s_temp:.1f}°C",
+                "status": "✅ NORMAL",
+                "guide_solution": "Suhu baterai dan prosesor berada dalam rentang kerja wajar.",
+            })
+
+        bat_pct = m["bat_pct"]
+        p_saver = m["power_saver"]
+        if bat_pct <= 20 and not p_saver:
+            score -= 14
+            prescriptions.append("cool_down")
+            findings.append({
+                "needs_action": True,
+                "aspect": "🔋 Baterai & Mode Hemat Daya",
+                "condition": f"Daya {bat_pct:.0f}% | Hemat Daya: OFF",
+                "status": "⚠️ PERLU HEMAT DAYA",
+                "guide_solution": "Baterai di bawah 20% dan Mode Hemat Daya belum aktif.\nPenyelesaian: Aktifkan Mode Hemat Daya dan redupkan layar agar daya bertahan lebih lama.",
+                "action_cb": self.action_cool_and_save_battery,
+                "action_txt": "Aktifkan Mode Hemat Daya",
+            })
+        else:
+            findings.append({
+                "needs_action": False,
+                "aspect": "🔋 Baterai & Mode Hemat Daya",
+                "condition": f"Daya {bat_pct:.0f}% | Hemat Daya: {'ON' if p_saver else 'OFF'}",
+                "status": "✅ NORMAL",
+                "guide_solution": "Status daya dan pengaturan hemat daya terpantau aman.",
+            })
+
+        mem_pct = m["mem_pct"]
+        if mem_pct >= 85.0:
+            score -= 18
+            prescriptions.append("boost_ram")
+            findings.append({
+                "needs_action": True,
+                "aspect": "💾 Penggunaan RAM",
+                "condition": f"RAM Terpakai {mem_pct:.1f}%",
+                "status": "🚨 PENUH",
+                "guide_solution": "RAM hampir penuh sehingga aplikasi berisiko tertutup otomatis atau patah-patah.\nPenyelesaian: Tutup paksa aplikasi berat/latar belakang yang tidak dipakai dan bersihkan cache.",
+                "action_cb": self.action_boost_ram_and_cache,
+                "action_txt": "Legakan RAM Sekarang",
+            })
+        elif mem_pct >= 72.0:
+            score -= 8
+            prescriptions.append("boost_ram")
+            findings.append({
+                "needs_action": True,
+                "aspect": "💾 Penggunaan RAM",
+                "condition": f"RAM Terpakai {mem_pct:.1f}%",
+                "status": "⚠️ TINGGI",
+                "guide_solution": "Pemakaian RAM cukup tinggi.\nPenyelesaian: Bersihkan cache dan tutup aplikasi yang tidak diperlukan bila terasa lambat.",
+                "action_cb": self.action_boost_ram_and_cache,
+                "action_txt": "Bersihkan Cache & RAM",
+            })
+        else:
+            findings.append({
+                "needs_action": False,
+                "aspect": "💾 Penggunaan RAM",
+                "condition": f"RAM Terpakai {mem_pct:.1f}%",
+                "status": "✅ NORMAL",
+                "guide_solution": "Kapasitas RAM tersedia cukup longgar.",
+            })
+
+        cpu_pct = m["cpu_pct"]
+        if cpu_pct >= 80.0:
+            score -= 16
+            prescriptions.append("boost_ram")
+            findings.append({
+                "needs_action": True,
+                "aspect": "🧠 Beban Prosesor (CPU)",
+                "condition": f"CPU {cpu_pct:.1f}% | Proses aktif: {len(run_procs)}",
+                "status": "🚨 TINGGI",
+                "guide_solution": "Beban CPU tinggi terdeteksi pada saat pemindaian.\nPenyelesaian: Hentikan proses/aplikasi berat yang berjalan di latar belakang.",
+                "action_cb": self.action_boost_ram_and_cache,
+                "action_txt": "Ringankan Beban CPU",
+            })
+        else:
+            findings.append({
+                "needs_action": False,
+                "aspect": "🧠 Beban Prosesor (CPU)",
+                "condition": f"CPU {cpu_pct:.1f}% | Proses aktif: {len(run_procs)}",
+                "status": "✅ NORMAL",
+                "guide_solution": "Beban kerja prosesor terpantau normal.",
+            })
+
+        drv_pct = m["drv_pct"]
+        if drv_pct >= 90.0:
+            score -= 18
+            prescriptions.append("clean_cache")
+            findings.append({
+                "needs_action": True,
+                "aspect": "💿 Penyimpanan Internal",
+                "condition": f"Terpakai {drv_pct:.1f}%",
+                "status": "🚨 KRITIS",
+                "guide_solution": "Penyimpanan internal hampir penuh (≥90%).\nPenyelesaian: Bersihkan cache/file sampah dan pindahkan file besar ke laptop atau cloud.",
+                "action_cb": self.action_clean_hidden_and_cache,
+                "action_txt": "Bersihkan Cache & Sampah",
+            })
+        elif drv_pct >= 78.0:
+            score -= 8
+            prescriptions.append("clean_cache")
+            findings.append({
+                "needs_action": True,
+                "aspect": "💿 Penyimpanan Internal",
+                "condition": f"Terpakai {drv_pct:.1f}%",
+                "status": "⚠️ MULAI PENUH",
+                "guide_solution": "Penyimpanan internal sudah terpakai lebih dari 78%.\nPenyelesaian: Bersihkan cache berkala dan cek file berukuran besar.",
+                "action_cb": self.action_clean_hidden_and_cache,
+                "action_txt": "Bersihkan Cache",
+            })
+        else:
+            findings.append({
+                "needs_action": False,
+                "aspect": "💿 Penyimpanan Internal",
+                "condition": f"Terpakai {drv_pct:.1f}%",
+                "status": "✅ NORMAL",
+                "guide_solution": "Ruang penyimpanan internal masih mencukupi.",
+            })
+
+        if cache_dir_cnt > 0 or hidden_cnt > 0:
+            score -= 6 if (cache_dir_cnt + hidden_cnt) < 25 else 12
+            prescriptions.append("clean_cache")
+            findings.append({
+                "needs_action": True,
+                "aspect": "🗂️ Cache & File Tersembunyi (/sdcard)",
+                "condition": f"{cache_dir_cnt} folder cache | {hidden_cnt} item tersembunyi (.*)",
+                "status": "⚠️ TERDETEKSI",
+                "guide_solution": "Ditemukan folder cache dan/atau file/folder berawalan titik (.*) di penyimpanan.\nPenyelesaian: Periksa daftar pada laporan di bawah; bersihkan cache yang aman dan tinjau file tersembunyi sebelum menghapus.",
+                "action_cb": self.action_clean_hidden_and_cache,
+                "action_txt": "Bersihkan Cache Aman",
+            })
+        else:
+            findings.append({
+                "needs_action": False,
+                "aspect": "🗂️ Cache & File Tersembunyi (/sdcard)",
+                "condition": "0 folder cache | 0 item tersembunyi",
+                "status": "✅ BERSIH",
+                "guide_solution": "Tidak ditemukan folder cache atau item tersembunyi pada pemindaian.",
+            })
+
+        if has_proxy or has_tcp_or_wifi_adb:
+            score -= 15
+            prescriptions.append("reset_proxy_adb")
+            detail_sec = []
+            if has_proxy:
+                detail_sec.append(f"HTTP Proxy aktif ({http_proxy})")
+            if has_tcp_or_wifi_adb:
+                detail_sec.append(f"ADB TCP/Wi-Fi aktif (port={adb_tcp}, wifi={adb_wifi})")
+            findings.append({
+                "needs_action": True,
+                "aspect": "🛡️ Proxy Jaringan & Port ADB",
+                "condition": " | ".join(detail_sec),
+                "status": "🚨 RISIKO JARINGAN",
+                "guide_solution": "Terdeteksi pengaturan proxy jaringan atau port ADB terbuka di luar USB.\nPenyelesaian: Reset proxy ke :0 dan kembalikan ADB ke mode USB saja jika Anda tidak sedang menggunakannya.",
+                "action_cb": self.action_reset_proxy_and_tcp_adb,
+                "action_txt": "Reset Proxy & Tutup Port ADB",
+            })
+        else:
+            findings.append({
+                "needs_action": False,
+                "aspect": "🛡️ Proxy Jaringan & Port ADB",
+                "condition": "Proxy: Tidak aktif | ADB: Mode USB",
+                "status": "✅ AMAN",
+                "guide_solution": "Tidak ada proxy global maupun port ADB jaringan yang terbuka.",
+            })
+
+        sec_notes = []
+        if has_acc:
+            sec_notes.append(f"Layanan Aksesibilitas aktif: {acc_raw[:160]}")
+        if has_adm:
+            sec_notes.append(f"Device Admin aktif ({len(adm_raw)} entri)")
+        if has_sideload:
+            sec_notes.append(f"Riwayat instalasi non-Play Store / sideload ({len(sideloads)} paket)")
+        if has_vpn:
+            sec_notes.append("Antarmuka tunnel VPN (tun/tap) terdeteksi aktif")
+
+        if sec_notes:
+            score -= 6
+            findings.append({
+                "needs_action": True,
+                "aspect": "🔐 Izin Sistem, Aksesibilitas & Paket",
+                "condition": f"{len(sec_notes)} indikator terdeteksi",
+                "status": "🔍 PERLU DITINJAU",
+                "guide_solution": "Beberapa fitur sensitif/riwayat instalasi terdeteksi aktif:\n• " + "\n• ".join(sec_notes) + "\nPastikan seluruh aplikasi dan layanan tersebut memang Anda kenali.",
+                "action_cb": None,
+            })
+        else:
+            findings.append({
+                "needs_action": False,
+                "aspect": "🔐 Izin Sistem, Aksesibilitas & Paket",
+                "condition": "Tidak ada anomali mencolok",
+                "status": "✅ AMAN",
+                "guide_solution": "Layanan aksesibilitas, device admin, dan riwayat paket tidak menunjukkan indikator mencurigakan.",
+            })
+
+        if slow_anim or timeout_ms >= 120000:
+            score -= 5
+            prescriptions.append("speedup_ui")
+            findings.append({
+                "needs_action": True,
+                "aspect": "⚡ Respons Animasi & Timeout Layar",
+                "condition": f"Skala animasi: {anim_vals} | Timeout: {timeout_ms // 1000} dtk",
+                "status": "💡 BISA DIPERCEPAT",
+                "guide_solution": "Skala animasi atau batas waktu layar mati masih panjang.\nPenyelesaian: Setel skala animasi ke 0.5x dan timeout layar ke 30 detik agar terasa lebih responsif.",
+                "action_cb": self.action_speedup_animations,
+                "action_txt": "Percepat Animasi (0.5x)",
+            })
+        else:
+            findings.append({
+                "needs_action": False,
+                "aspect": "⚡ Respons Animasi & Timeout Layar",
+                "condition": f"Skala animasi: {anim_vals or ['0.5']} | Timeout: {timeout_ms // 1000} dtk",
+                "status": "✅ OPTIMAL",
+                "guide_solution": "Pengaturan animasi dan waktu tunggu layar sudah responsif.",
+            })
+
+        sig_dbm = m.get("signal_dbm")
+        if sig_dbm is not None and sig_dbm <= -105:
+            score -= 6
+            prescriptions.append("network_check")
+            findings.append({
+                "needs_action": True,
+                "aspect": "📶 Kekuatan Sinyal Jaringan",
+                "condition": f"Sinyal {sig_dbm} dBm",
+                "status": "⚠️ LEMAH",
+                "guide_solution": "Sinyal seluler/Wi-Fi tergolong lemah (≤ -105 dBm), yang dapat memicu koneksi terputus dan konsumsi daya lebih besar.\nPenyelesaian: Segarkan koneksi jaringan dan uji ping ke 8.8.8.8.",
+                "action_cb": self.action_refresh_network,
+                "action_txt": "Segarkan Jaringan & Ping",
+            })
+        else:
+            sig_str = f"{sig_dbm} dBm" if sig_dbm is not None else "Terpantau"
+            findings.append({
+                "needs_action": False,
+                "aspect": "📶 Kekuatan Sinyal Jaringan",
+                "condition": f"Sinyal {sig_str} | VPN: {'Aktif' if has_vpn else 'Tidak'} | Hotspot: {'Aktif' if has_hotspot else 'Tidak'}",
+                "status": "✅ NORMAL",
+                "guide_solution": "Status antarmuka jaringan terpantau normal.",
+            })
+
+        findings.append({
+            "needs_action": False,
+            "aspect": "🆕 Kelayakan & Integritas HP Baru (QC)",
+            "condition": f"{self.qc_summary_verdict.get()} | {self.qc_bootloader_state.get()}",
+            "status": "📋 QC TERCERMIN",
+            "guide_solution": (
+                f"Serial: {self.qc_serial_no.get()} | {self.qc_root_status.get()}\n"
+                f"Kamera & Sensor: {self.qc_cameras_info.get()} — {self.qc_sensors_info.get()}\n"
+                "Tip beli HP baru: Cek juga fisik layar (dead pixel), tombol fisik, mikrofon/speaker, dan kamera secara langsung."
+            ),
+            "action_cb": self.scan_new_phone_qc_button,
+            "action_txt": "Perbarui Cek HP Baru",
+        })
+
+        score = max(0, min(100, score))
+        action_needed_count = sum(1 for f in findings if f.get("needs_action"))
+
+        unique_presc = []
+        for p in prescriptions:
+            if p not in unique_presc:
+                unique_presc.append(p)
+        self.active_prescriptions = unique_presc
+
+        brand_model = m.get("brand_model") or device_id
+        self.doc_device_context.set(f"Perangkat Terdiagnosa: {brand_model} ({device_id})")
+        self.doc_health_score.set(f"Skor: {score}/100")
+
+        if action_needed_count == 0:
+            self.doc_verdict_title.set("Hasil Diagnosa: Seluruh Aspek Utama Terpantau Normal")
+            self.doc_verdict_desc.set(
+                f"Pemindaian selesai untuk {brand_model}. Tidak ada poin yang memerlukan tindakan mendesak saat ini. Rincian lengkap tetap tersedia di bawah."
+            )
+        else:
+            self.doc_verdict_title.set(f"Hasil Diagnosa: {action_needed_count} Aspek Memerlukan Perhatian / Tindakan")
+            self.doc_verdict_desc.set(
+                "Item yang membutuhkan langkah lanjutan ditampilkan di bagian paling atas. Anda dapat menanganinya satu per satu atau menekan tombol perbaikan otomatis di bawah."
+            )
+
+        self.diagnosis_executed = True
+        self.doc_primary_btn_text.set("🔄 Diagnosa Ulang Perangkat")
+        self.doc_results_container.pack(fill="x", pady=(0, 12))
+        self._render_finding_cards(findings)
+
+        report_lines = [
+            f"Waktu Pemindaian : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            f"Perangkat        : {brand_model} [{device_id}]",
+            f"Skor Kesehatan   : {score}/100 ({action_needed_count} poin perlu perhatian)",
+            "",
+            "--- 1. RINGKASAN CACHE & FILE TERSEMBUNYI (/sdcard) ---",
+            f"Jumlah folder cache terdeteksi : {cache_dir_cnt}",
+            f"Jumlah file/folder (.*)        : {hidden_cnt}",
+        ]
+        if cache_sizes:
+            report_lines.append("Ukuran beberapa direktori cache:")
+            for cs in cache_sizes[:15]:
+                report_lines.append(f"  • {cs}")
+        if hidden_items:
+            report_lines.append("Contoh file/folder tersembunyi (.*):")
+            for hi in hidden_items[:25]:
+                report_lines.append(f"  • {hi}")
+        if not cache_sizes and not hidden_items:
+            report_lines.append("  (Tidak ada detail ukuran cache atau item tersembunyi tambahan)")
+
+        report_lines += [
+            "",
+            "--- 2. INDIKATOR KEAMANAN, PROXY, ADB & KONFIGURASI ---",
+            f"HTTP Proxy        : {http_proxy or 'Tidak diatur'}",
+            f"ADB TCP Port      : {adb_tcp or 'Nonaktif'}",
+            f"ADB Wi-Fi         : {adb_wifi or '0'}",
+            f"Accessibility     : {acc_raw.replace(chr(10), ', ') if has_acc else 'Tidak ada'}",
+            f"Device Admin      : {', '.join(adm_raw) if has_adm else 'Tidak ada'}",
+            f"Antarmuka VPN/Hotspot: {', '.join(tether_if) if tether_if else 'Tidak ada'}",
+            f"Sideload / Installer: {', '.join(sideloads[:10]) if sideloads else 'Tidak tercatat'}",
+            f"Wakelock Aktif    : {len(wakelocks)} baris terdeteksi",
+        ]
+
+        self.sec_report_box.configure(state="normal")
+        self.sec_report_box.delete("1.0", "end")
+        self.sec_report_box.insert("1.0", "\n".join(report_lines))
+        self.sec_report_box.configure(state="disabled")
+        self.status.set(f"🩺 Diagnosa selesai ({score}/100) — {action_needed_count} poin perlu perhatian.")
+        self.root.after(60, self._refresh_active_scroll)
+
+    def _apply_ios_diagnosis(self, ios_infos):
+        """Membangun diagnosa khusus perangkat iOS/iPhone yang terhubung."""
+        first = ios_infos[0]
+        dev = first["dev"]
+        info = first.get("info") or {}
+        name = info.get("DeviceName") or dev.get("udid") or "iPhone/iOS"
+        model = info.get("ProductType") or "iOS Device"
+        ver = info.get("ProductVersion") or "-"
+        bat = info.get("BatteryCurrentCapacity")
+
+        self.active_prescriptions = []
+        self.doc_device_context.set(f"Perangkat Terdiagnosa: {name} ({model}, iOS {ver})")
+        self.doc_health_score.set("iOS Terdeteksi")
+        self.doc_verdict_title.set("Perangkat iOS Terhubung — Mode Pemeriksaan Dasar")
+        self.doc_verdict_desc.set(
+            "Perintah shell/root Android tidak berlaku pada iOS. Informasi dasar perangkat yang terbaca ditampilkan di bawah."
+        )
+
+        findings = [
+            {
+                "needs_action": False,
+                "aspect": "📱 Identitas Perangkat iOS",
+                "condition": f"{name} | Model: {model} | iOS {ver}",
+                "status": "ℹ️ TERBACA",
+                "guide_solution": "Perangkat iOS terdeteksi oleh sistem. Fitur kontrol mendalam berbasis ADB hanya tersedia untuk perangkat Android.",
+            },
+            {
+                "needs_action": False,
+                "aspect": "🔋 Kapasitas Baterai iOS",
+                "condition": f"{bat}%" if bat is not None else "Tidak tersedia via diagnostik dasar",
+                "status": "ℹ️ TERBACA",
+                "guide_solution": "Informasi baterai dibaca dari layanan perangkat iOS bila tersedia.",
+            },
+        ]
+
+        self.diagnosis_executed = True
+        self.doc_primary_btn_text.set("🔄 Diagnosa Ulang Perangkat")
+        self.doc_results_container.pack(fill="x", pady=(0, 12))
+        self._render_finding_cards(findings)
+
+        report_txt = "\n".join([
+            f"Waktu Pemindaian : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            f"Platform         : iOS / iPadOS",
+            f"Nama Perangkat   : {name}",
+            f"Tipe Produk      : {model}",
+            f"Versi OS         : {ver}",
+            f"UDID             : {dev.get('udid', '-')}",
+        ])
+        self.sec_report_box.configure(state="normal")
+        self.sec_report_box.delete("1.0", "end")
+        self.sec_report_box.insert("1.0", report_txt)
+        self.sec_report_box.configure(state="disabled")
+        self.status.set(f"🩺 Diagnosa iOS selesai untuk {name}.")
+        self.root.after(60, self._refresh_active_scroll)
+
+    def _collect_new_phone_qc(self, device_id):
+        qc_script = (
+            "echo '===SERIAL==='; getprop ro.serialno; "
+            "echo '===FINGERPRINT==='; getprop ro.build.fingerprint; "
+            "echo '===BUILDDATE==='; getprop ro.build.date; "
+            "echo '===BOOTSTATE==='; getprop ro.boot.verifiedbootstate; echo 'LOCK='$(getprop ro.boot.flash.locked); "
+            "echo '===ROOTCHECK==='; command -v su || ls /system/xbin/su /system/bin/su /sbin/su 2>/dev/null || echo 'NO_SU'; "
+            "echo '===BATFULL==='; cat /sys/class/power_supply/battery/charge_full 2>/dev/null || echo '-'; "
+            "echo '===CAMERAS==='; dumpsys media.camera 2>/dev/null | grep -E 'Camera [0-9]+|Facing|Lens facing|Number of cameras' | head -n 12; "
+            "echo '===SENSORS==='; dumpsys sensorservice 2>/dev/null | grep -E 'Accelerometer|Gyroscope|Proximity|Light|Magnetic' | head -n 10; "
+            "echo '===SIMBIO==='; echo 'SIM='$(getprop gsm.sim.operator.alpha); dumpsys fingerprint 2>/dev/null | grep -i -E 'Sensor|enrolled|state' | head -n 5"
+        )
+        raw = self.run_adb(device_id, args=["shell", qc_script], timeout=15)
+
+        sections = {}
+        curr = None
+        for line in raw.splitlines():
+            s = line.strip()
+            if s.startswith("===") and s.endswith("==="):
+                curr = s.strip("=")
+                sections[curr] = []
+            elif curr:
+                sections[curr].append(s)
+
+        serial = " | ".join(sections.get("SERIAL", [])) or device_id
+        fp = " | ".join(sections.get("FINGERPRINT", [])) or "-"
+        bdate = " | ".join(sections.get("BUILDDATE", [])) or "-"
+
+        boot_lines = sections.get("BOOTSTATE", [])
+        boot_state = boot_lines[0] if boot_lines else "-"
+        lock_raw = next((x.split("=", 1)[1] for x in boot_lines if x.startswith("LOCK=")), "")
+        lock_lbl = "Terkunci (Locked=1)" if lock_raw == "1" else ("Terbuka (Unlocked=0)" if lock_raw == "0" else "-")
+        boot_summary = f"Verified Boot: {boot_state} | Bootloader: {lock_lbl}"
+
+        root_lines = [x for x in sections.get("ROOTCHECK", []) if x]
+        has_su = any("NO_SU" not in x for x in root_lines)
+        root_summary = "⚠️ Terdeteksi binary 'su' (Periksa status root)" if has_su else "✅ Tidak terdeteksi binary 'su' (Bersih)"
+
+        bat_full_raw = "".join(sections.get("BATFULL", [])).strip()
+        if bat_full_raw.isdigit() and int(bat_full_raw) > 0:
+            mah_full = int(bat_full_raw) / 1000.0 if int(bat_full_raw) >= 10000 else float(bat_full_raw)
+            bat_full_str = f"{mah_full:.0f} mAh (terbaca dari kernel)"
+        else:
+            bat_full_str = "Tidak terekspos kernel (lihat Kapasitas Tersisa di tab Battery)"
+
+        cam_lines = [x for x in sections.get("CAMERAS", []) if x]
+        cam_str = "; ".join(cam_lines[:4]) if cam_lines else "Terbaca via layanan media.camera (cek fisik lensa & fokus)"
+
+        sensor_lines = [x for x in sections.get("SENSORS", []) if x]
+        sensor_str = f"{len(sensor_lines)} sensor inti terdeteksi ({', '.join(sensor_lines[:4])})" if sensor_lines else "Cek sensor di dumpsys sensorservice"
+
+        sim_bio_lines = [x for x in sections.get("SIMBIO", []) if x]
+        sim_bio_str = " | ".join(sim_bio_lines[:3]) if sim_bio_lines else "-"
+
+        verdict_parts = []
+        if boot_state == "green" or lock_raw == "1":
+            verdict_parts.append("Bootloader/Verified Boot Aman")
+        if not has_su:
+            verdict_parts.append("Tanpa Root")
+        verdict_str = ("✅ " + " • ".join(verdict_parts)) if verdict_parts else "⚠️ Perlu Verifikasi Detail"
+
+        return {
+            "serial": serial,
+            "build": f"{fp} ({bdate})",
+            "boot": boot_summary,
+            "root": root_summary,
+            "bat_full": bat_full_str,
+            "cameras": cam_str,
+            "sensors": sensor_str,
+            "sim_bio": sim_bio_str,
+            "verdict": verdict_str,
+        }
+
+    def _apply_qc_to_ui(self, q):
+        self.qc_serial_no.set(q["serial"])
+        self.qc_build_info.set(q["build"])
+        self.qc_bootloader_state.set(q["boot"])
+        self.qc_root_status.set(q["root"])
+        self.qc_battery_full_cap.set(q["bat_full"])
+        self.qc_cameras_info.set(q["cameras"])
+        self.qc_sensors_info.set(q["sensors"])
+        self.qc_biometric_sim_info.set(q["sim_bio"])
+        self.qc_summary_verdict.set(q["verdict"])
+
+    def scan_new_phone_qc_button(self):
+        dev_id = self.device.get().strip()
+        if not dev_id:
+            messagebox.showwarning("Belum Ada Perangkat", "Hubungkan HP Android via USB terlebih dahulu.", parent=self.root)
+            return
+        self.status.set("🔍 Sedang memeriksa kelayakan, keaslian & sensor HP baru...")
+
+        def _worker():
+            try:
+                q = self._collect_new_phone_qc(dev_id)
+                self.root.after(0, lambda d=q: [
+                    self._apply_qc_to_ui(d),
+                    self.status.set("✅ Pengecekan HP baru (QC) selesai ditampilkan."),
+                ])
+            except Exception as exc:
+                self.root.after(0, lambda err=exc: self.show_error("Gagal Cek HP Baru", err))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def execute_doctor_one_click_fix(self):
+        """Menjalankan tindakan perbaikan hanya untuk aspek yang benar-benar terdeteksi bermasalah saat diagnosa."""
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat Android terlebih dahulu.", parent=self.root)
+            return
+
+        if not self.diagnosis_executed:
+            messagebox.showinfo(
+                "Jalankan Diagnosa Dulu",
+                "Tekan 'Mulai Diagnosa HP Sekarang' terlebih dahulu agar aplikasi mengetahui aspek mana yang perlu diperbaiki.",
+                parent=self.root,
+            )
+            return
+
+        if not self.active_prescriptions:
+            messagebox.showinfo(
+                "Tidak Ada Tindakan Diperlukan",
+                "Berdasarkan hasil diagnosa terakhir, tidak ada aspek yang memerlukan perbaikan otomatis.",
+                parent=self.root,
+            )
+            return
+
+        label_map = {
+            "cool_down": "Redupkan layar & aktifkan Mode Hemat Daya",
+            "boost_ram": "Bersihkan cache & tutup aplikasi latar belakang non-sistem",
+            "clean_cache": "Bersihkan cache aman perangkat",
+            "reset_proxy_adb": "Reset HTTP proxy (:0) & kembalikan ADB ke mode USB",
+            "speedup_ui": "Atur skala animasi ke 0.5x & timeout layar ke 30 detik",
+            "network_check": "Segarkan jaringan & uji ping ke 8.8.8.8",
+        }
+        rincian = "\n".join(f"• {label_map.get(k, k)}" for k in self.active_prescriptions)
+        if not messagebox.askyesno(
+            "Konfirmasi Solusi Otomatis",
+            f"Tindakan berikut akan diterapkan pada {device_id}:\n\n{rincian}\n\nLanjutkan?",
+            parent=self.root,
+        ):
+            return
+
+        presc_list = list(self.active_prescriptions)
+        self.status.set("⚡ Menerapkan tindakan perbaikan sesuai hasil diagnosa...")
+
+        def _worker():
+            logs = []
+            for key in presc_list:
+                try:
+                    if key == "cool_down":
+                        self.run_adb(device_id, args=["shell", "settings", "put", "system", "screen_brightness", "45"])
+                        self.run_adb(device_id, args=["shell", "cmd", "power", "set-mode", "1"])
+                        logs.append("✓ Mode hemat daya aktif & kecerahan diturunkan")
+                    elif key == "boost_ram":
+                        res_c = self.os_handler.clean_system_cache(device_id)
+                        pkgs_out = self.run_adb(device_id, args=["shell", "pm", "list", "packages", "-3"])
+                        skip_kw = ("launcher", "inputmethod", "keyboard", "gboard", "swiftkey", "gms", "whatsapp", "line", "telegram")
+                        stopped = 0
+                        for line in pkgs_out.splitlines():
+                            if line.startswith("package:"):
+                                pkg = line.replace("package:", "", 1).strip()
+                                if pkg and not any(k in pkg.lower() for k in skip_kw):
+                                    self.run_adb(device_id, args=["shell", "am", "force-stop", pkg])
+                                    stopped += 1
+                        logs.append(f"✓ Cache dibersihkan ({res_c}) & {stopped} aplikasi latar ditutup")
+                    elif key == "clean_cache":
+                        res_c = self.os_handler.clean_system_cache(device_id)
+                        logs.append(f"✓ Pembersihan cache selesai ({res_c})")
+                    elif key == "reset_proxy_adb":
+                        self.run_adb(device_id, args=["shell", "settings", "put", "global", "http_proxy", ":0"])
+                        self.run_adb(device_id, args=["shell", "setprop", "service.adb.tcp.port", "-1"])
+                        self.run_adb(device_id, args=["usb"])
+                        logs.append("✓ Proxy direset ke :0 & ADB dikembalikan ke USB")
+                    elif key == "speedup_ui":
+                        for prop in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+                            self.run_adb(device_id, args=["shell", "settings", "put", "global", prop, "0.5"])
+                        self.run_adb(device_id, args=["shell", "settings", "put", "system", "screen_off_timeout", "30000"])
+                        logs.append("✓ Skala animasi 0.5x & screen timeout 30 detik diterapkan")
+                    elif key == "network_check":
+                        ping_out = self.run_adb(device_id, args=["shell", "ping", "-c", "2", "-W", "2", "8.8.8.8"], timeout=8)
+                        logs.append(f"✓ Uji ping selesai:\n{ping_out.strip()}")
+                except Exception as e:
+                    logs.append(f"✗ {key}: {e}")
+
+            summary = "\n".join(logs)
+            self.root.after(0, lambda: [
+                self.status.set("⚡ Tindakan perbaikan selesai. Menjalankan diagnosa ulang..."),
+                messagebox.showinfo("Hasil Tindakan", summary, parent=self.root),
+                self.start_full_diagnosis(),
+            ])
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def action_cool_and_save_battery(self):
+        self.toggle_power_saver(True)
+        self.change_brightness(45)
+
+    def action_boost_ram_and_cache(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            return
+        self.clean_system_cache()
+
+    def action_clean_hidden_and_cache(self):
+        self.clean_system_cache()
+
+    def action_speedup_animations(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            return
+
+        def _w():
+            try:
+                for prop in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+                    self.run_adb(device_id, args=["shell", "settings", "put", "global", prop, "0.5"])
+                self.run_adb(device_id, args=["shell", "settings", "put", "system", "screen_off_timeout", "30000"])
+                self.root.after(0, lambda: self.status.set("⚡ Animasi diatur ke 0.5x & timeout layar 30 detik."))
+            except Exception as exc:
+                self.root.after(0, lambda err=exc: self.show_error("Gagal Mengatur Animasi", err))
+
+        threading.Thread(target=_w, daemon=True).start()
+
+    def action_reset_proxy_and_tcp_adb(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            return
+
+        def _w():
+            try:
+                self.run_adb(device_id, args=["shell", "settings", "put", "global", "http_proxy", ":0"])
+                self.run_adb(device_id, args=["shell", "setprop", "service.adb.tcp.port", "-1"])
+                self.run_adb(device_id, args=["usb"])
+                self.root.after(0, lambda: self.status.set("🛡️ HTTP Proxy direset ke :0 dan port ADB TCP ditutup."))
+            except Exception as exc:
+                self.root.after(0, lambda err=exc: self.show_error("Gagal Reset Proxy / ADB", err))
+
+        threading.Thread(target=_w, daemon=True).start()
+
+    def action_refresh_network(self):
+        self.run_ping_test()
+    
     # =========================================================================
     # HALAMAN 2: MEMORY (RAM & SWAP + TABEL RAM APLIKASI RAMAH PEMULA)
     # =========================================================================
@@ -1068,6 +2208,9 @@ class RemoteControlApp:
     # =========================================================================
     # HALAMAN 4: STORAGE / DRIVE & FILE MANAGER INTERAKTIF
     # =========================================================================
+    # =========================================================================
+    # HALAMAN 4: STORAGE / DRIVE & FILE MANAGER INTERAKTIF
+    # =========================================================================
     def _build_storage_page(self, parent):
         self._add_info_box(
             parent,
@@ -1085,42 +2228,61 @@ class RemoteControlApp:
             ("Tipe Penyimpanan:", self.dashboard_storage_fs),
         ])
 
-        # Kartu Kontrol File Manager HP (Navigasi + 4 Tombol Simetris)
+        # Kartu Kontrol File Manager HP (Grid 4 Kolom Simetris)
         fm_ctrl = ttk.LabelFrame(parent, text="📁 Navigasi & Kontrol File Manager HP", padding=12)
         fm_ctrl.pack(fill="x", pady=(4, 10))
         for c in range(4):
             fm_ctrl.columnconfigure(c, weight=1, uniform="fm_btn_col")
 
-        # Baris 1: Input Folder HP melebar penuh + Tombol Buka & Naik
+        # Baris 0: Path + Tombol Muat Folder
         path_wrap = ttk.Frame(fm_ctrl)
-        path_wrap.grid(row=0, column=0, columnspan=2, sticky="ew", padx=(0, 6))
+        path_wrap.grid(row=0, column=0, columnspan=4, sticky="ew", pady=(0, 8))
         ttk.Label(path_wrap, text="Folder HP:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").pack(side="left")
-        ttk.Entry(path_wrap, textvariable=self.current_android_path, font=("DejaVu Sans", 11)).pack(
-            side="left", fill="x", expand=True, padx=(8, 0), ipady=4
-        )
+        path_entry = ttk.Entry(path_wrap, textvariable=self.current_android_path, font=("DejaVu Sans", 11))
+        path_entry.pack(side="left", fill="x", expand=True, padx=(8, 8), ipady=4)
+        path_entry.bind("<Return>", lambda _e: self.load_android_files())
+        ttk.Button(path_wrap, text="🔄 Muat Folder", style="Action.TButton", command=self.load_android_files).pack(side="left")
 
-        ttk.Button(
-            fm_ctrl, text="📂 Buka Folder", style="Primary.TButton", command=self.load_android_files
-        ).grid(row=0, column=2, sticky="ew", padx=(0, 6))
-        ttk.Button(
-            fm_ctrl, text="⬆️ Naik ke Atas", style="Action.TButton", command=self.fm_go_up
-        ).grid(row=0, column=3, sticky="ew")
-
-        # Baris 2: 4 Tombol Aksi Utama Simetris
-        fm_buttons = [
-            (0, "📤 Kirim File ke HP", "Primary.TButton", self.push_file),
-            (1, "📥 Tarik ke Laptop", "Success.TButton", self.pull_selected_android_file),
-            (2, "🗑️ Hapus File Terpilih", "Danger.TButton", self.delete_selected_android_file),
-            (3, "🧹 Bersihkan Sampah Cache", "Action.TButton", self.clean_system_cache),
+        # Baris 1: Navigasi & Tarik Multi-Item (4 Kolom Simetris)
+        row1_btns = [
+            (0, "📂 Buka Folder Terpilih", "Action.TButton", self.open_selected_android_folder),
+            (1, "⬆️ Naik Tingkat", "Action.TButton", self.navigate_up_android_dir),
+            (2, "📦 Tarik Beberapa File Terpilih", "Success.TButton", self.pull_selected_android_items),
+            (3, "🗂️ Tarik Isi Folder", "Action.TButton", self.pull_selected_folders_content),
         ]
-        for c_idx, txt, st, cmd in fm_buttons:
+        for c_idx, txt, st, cmd in row1_btns:
             ttk.Button(fm_ctrl, text=txt, style=st, command=cmd).grid(
                 row=1,
                 column=c_idx,
                 sticky="ew",
                 padx=(0 if c_idx == 0 else 6, 0),
-                pady=(10, 0),
+                pady=(0, 8),
             )
+
+        # Baris 2: Transfer Single File & Backup (4 Kolom Simetris)
+        row2_btns = [
+            (0, "📤 Kirim File ke HP", "Primary.TButton", self.push_file),
+            (1, "📥 Tarik 1 File", "Success.TButton", self.pull_selected_android_file),
+            (2, "💾 Backup User Data", "Primary.TButton", self.pull_all_user_data),
+            (3, "🗄️ Backup Perangkat", "Action.TButton", self.pull_all_device_data_including_built_in),
+        ]
+        for c_idx, txt, st, cmd in row2_btns:
+            ttk.Button(fm_ctrl, text=txt, style=st, command=cmd).grid(
+                row=2,
+                column=c_idx,
+                sticky="ew",
+                padx=(0 if c_idx == 0 else 6, 0),
+                pady=(0, 8),
+            )
+
+        # Baris 3: Hapus & Bersihkan Cache (2 Kolom Besar Simetris)
+        ttk.Button(
+            fm_ctrl, text="🗑️ Hapus File Terpilih", style="Danger.TButton", command=self.delete_selected_android_file
+        ).grid(row=3, column=0, columnspan=2, sticky="ew", padx=(0, 3))
+
+        ttk.Button(
+            fm_ctrl, text="🧹 Bersihkan Sampah Cache", style="Action.TButton", command=self.clean_system_cache
+        ).grid(row=3, column=2, columnspan=2, sticky="ew", padx=(3, 0))
 
         fm_box = ttk.Frame(parent)
         fm_box.pack(fill="both", expand=True, pady=4)
@@ -1135,11 +2297,36 @@ class RemoteControlApp:
             self.fm_tree.heading(col, text=col)
             self.fm_tree.column(col, width=w, anchor="w" if col == "Nama File / Folder" else "center")
         self.fm_tree.bind("<Double-1>", self.on_fm_double_click)
+        self.fm_tree.bind("<ButtonPress-1>", self._on_fm_press_start)
+        self.fm_tree.bind("<B1-Motion>", self._on_fm_drag_select)
+        self.fm_tree.bind("<ButtonRelease-1>", self._on_fm_press_end)
         self.fm_tree.pack(side="left", fill="both", expand=True)
         fm_scroll = ttk.Scrollbar(fm_box, orient="vertical", command=self.fm_tree.yview)
         self.fm_tree.configure(yscrollcommand=fm_scroll.set)
         fm_scroll.pack(side="right", fill="y")
+        
+    def open_selected_android_folder(self):
+        sel = self.fm_tree.selection()
+        if not sel:
+            messagebox.showinfo("Pilih Folder", "Pilih salah satu folder terlebih dahulu.", parent=self.root)
+            return
+        ftype, name = self.fm_tree.item(sel[0])["values"][:2]
+        if "Folder" in str(ftype):
+            curr = self.current_android_path.get().rstrip("/") or "/sdcard"
+            self.current_android_path.set(f"{curr}/{name}" if curr != "/" else f"/{name}")
+            self.load_android_files()
+        else:
+            messagebox.showinfo("Bukan Folder", f"'{name}' bukan folder.", parent=self.root)
 
+    def navigate_up_android_dir(self):
+        curr = self.current_android_path.get().strip().rstrip("/") or "/sdcard"
+        if curr in ("", "/", "/sdcard"):
+            self.current_android_path.set("/sdcard")
+        else:
+            parent_dir = os.path.dirname(curr)
+            self.current_android_path.set(parent_dir if parent_dir else "/sdcard")
+        self.load_android_files()
+        
     # =========================================================================
     # HALAMAN 5: INTERNET & JARINGAN (DATA SELULER / WI-FI / OPERATOR / IP / PING)
     # =========================================================================
@@ -1487,7 +2674,7 @@ class RemoteControlApp:
         ).grid(row=0, column=2, sticky="ew", padx=(8, 0))
 
         # Card 2: Clipboard & Kirim Teks (Grid Langsung di Dalam LabelFrame agar Background Menyatu)
-        clip_box = ttk.LabelFrame(parent, text="📋 Clipboard 2 Arah & Kirim Teks Cepat", padding=16)
+        clip_box = ttk.LabelFrame(parent, text="📋 Kirim Teks Cepat", padding=16)
         clip_box.pack(fill="x", pady=12)
         clip_box.columnconfigure(1, weight=1)
 
@@ -1500,13 +2687,6 @@ class RemoteControlApp:
         ttk.Button(
             clip_box, text="⌨️ Ketik di HP", style="Primary.TButton", command=self.send_remote_keyboard_text
         ).grid(row=0, column=2, sticky="ew", padx=(0, 8))
-        ttk.Button(
-            clip_box, text="📥 Tarik Clipboard HP", style="Success.TButton", command=self.pull_device_clipboard
-        ).grid(row=0, column=3, sticky="ew")
-
-        ttk.Label(clip_box, text="Isi Clipboard HP:", font=("DejaVu Sans", 10, "bold"), style="Card.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(12, 0), padx=(0, 10)
-        )
         ttk.Label(clip_box, textvariable=self.clipboard_preview, font=("DejaVu Sans", 10), style="Card.TLabel").grid(
             row=1, column=1, columnspan=3, sticky="w", pady=(12, 0)
         )
@@ -1706,12 +2886,31 @@ class RemoteControlApp:
             # 2. Ambil seluruh data dinamis dalam 1x panggilan ADB
             on_proc_page = (getattr(self, "active_page", "") == "PM RT (Proses & CPU)")
             on_net_page = (getattr(self, "active_page", "") == "Monitor Jaringan")
-            # Ambil detail jaringan saat tab jaringan dibuka atau saat baru konek
             fetch_net = on_net_page or (self.net_conn_type.get() == "Memeriksa...")
             snap = self.os_handler.get_realtime_fast_snapshot(
                 device_id, include_processes=on_proc_page, include_network=fetch_net
             )
-            # --- Parsing CPU Real-Time (/proc/stat) ---
+
+            ios_devs = detect_ios_devices()
+
+            # 3. Parsing Status Layar, Mode Hemat Daya & Timeout Layar (PWR)
+            screen_state = "Menyala (Aktif)"
+            power_saver_str = "Nonaktif"
+            is_low_pwr = False
+            timeout_ms_val = 60000
+            for line in snap.get("PWR", "").splitlines():
+                s_line = line.strip()
+                if ("mWakefulness=" in s_line and ("Asleep" in s_line or "Dormant" in s_line)) or "state=OFF" in s_line:
+                    screen_state = "Mati / Terkunci"
+                elif s_line.startswith("LOWPWR="):
+                    is_low_pwr = (s_line.split("=", 1)[1].strip() == "1")
+                    power_saver_str = "Aktif (Mode Hemat Daya)" if is_low_pwr else "Nonaktif"
+                elif s_line.startswith("SCREEN_OFF_TIMEOUT="):
+                    t_raw = s_line.split("=", 1)[1].strip()
+                    if t_raw.isdigit():
+                        timeout_ms_val = int(t_raw)
+
+            # 4. Parsing CPU Real-Time (/proc/stat)
             cpu_pct = 0.0
             diff_tot = 0
             stat_line = snap.get("STAT", "")
@@ -1725,7 +2924,7 @@ class RemoteControlApp:
                     cpu_pct = max(0.0, min(100.0, (1.0 - (diff_idle / diff_tot)) * 100.0))
                 self.prev_cpu_total, self.prev_cpu_idle = total, idle
 
-            # --- Parsing RAM & Swap (/proc/meminfo) ---
+            # 5. Parsing RAM & Swap (/proc/meminfo)
             mem_map = {}
             for line in snap.get("MEM", "").splitlines():
                 p = line.split()
@@ -1741,7 +2940,7 @@ class RemoteControlApp:
             s_used = max(0, s_tot - mem_map.get("SwapFree", 0))
             swap_pct = (s_used / s_tot * 100.0) if s_tot > 0 else 0.0
 
-            # --- Parsing Network Speed (/proc/net/dev) ---
+            # 6. Parsing Network Speed (/proc/net/dev)
             curr = time.monotonic()
             delta = max(0.2, curr - self.prev_net_time)
             rx = tx = 0
@@ -1758,10 +2957,8 @@ class RemoteControlApp:
                             tx += int(p[8])
 
             if self.prev_rx_bytes is not None and self.prev_tx_bytes is not None:
-                # Antisipasi counter kernel reset ke 0 saat Wi-Fi / Data dimatikan-nyalakan
                 diff_rx = (rx - self.prev_rx_bytes) if rx >= self.prev_rx_bytes else rx
                 diff_tx = (tx - self.prev_tx_bytes) if tx >= self.prev_tx_bytes else tx
-
                 dl_kbps = (diff_rx / delta) / 1024.0
                 ul_kbps = (diff_tx / delta) / 1024.0
                 self.total_session_bytes += (diff_rx + diff_tx)
@@ -1770,10 +2967,10 @@ class RemoteControlApp:
                 ul_kbps = 0.0
 
             self.prev_rx_bytes, self.prev_tx_bytes, self.prev_net_time = rx, tx, curr
-            session_bytes = self.total_session_bytes          
-            
-            # --- Parsing Frekuensi CPU, Suhu SoC & Uptime ---
-            cpu_freq_raw = snap.get("CPUFREQ", "")
+            session_bytes = self.total_session_bytes
+
+            # 7. Parsing Frekuensi CPU, Suhu SoC & Uptime
+            cpu_freq_raw = snap.get("CPUFREQ", "").strip()
             cpu_freq_str = f"{int(cpu_freq_raw)/1000.0:.0f} MHz" if cpu_freq_raw.isdigit() else "-"
 
             soc_temp_c = None
@@ -1798,21 +2995,22 @@ class RemoteControlApp:
                         if 15.0 <= c <= 105.0:
                             soc_temp_c = c
 
-            soc_temp_str = f"{soc_temp_c:.1f}°C" if soc_temp_c is not None else "-"
+            soc_temp_str = f"{soc_temp_c:.1f}°C" if soc_temp_c is not None else "Tidak tersedia (Dibatasi SELinux)"
 
+            uptime_secs = 0
             uptime_str = "-"
-            up_raw = snap.get("UPTIME", "")
+            up_raw = snap.get("UPTIME", "").strip()
             if up_raw:
                 try:
-                    secs = int(float(up_raw.split()[0]))
-                    days, rem = divmod(secs, 86400)
+                    uptime_secs = int(float(up_raw.split()[0]))
+                    days, rem = divmod(uptime_secs, 86400)
                     hrs, rem = divmod(rem, 3600)
                     mins, _ = divmod(rem, 60)
                     uptime_str = f"{days} hari, {hrs} jam, {mins} menit"
                 except Exception:
                     pass
 
-            # --- Parsing Storage (/sdcard df -h) ---
+            # 8. Parsing Storage (/sdcard df -h)
             drv_str, drv_pct = "-", 0.0
             df_cols = snap.get("DF", "").split()
             if len(df_cols) >= 5:
@@ -1821,12 +3019,17 @@ class RemoteControlApp:
                 if pct_clean.isdigit():
                     drv_pct = float(pct_clean)
 
-            # --- Parsing Baterai ---
+            # 9. Parsing Baterai & Arus Listrik (mA)
             bat_level_num, bat_level_str = 0.0, "-"
             bat_temp_c, bat_temp_str = 0.0, "-"
             bat_status, bat_health, bat_volt, bat_cap = "-", "Normal", "-", "-"
             health_map = {"2": "Baik (Good)", "3": "Overheat!", "4": "Rusak (Dead)", "5": "Tegangan Berlebih"}
             status_map = {"2": "Sedang Mengisi (Charging)", "3": "Memakai Baterai (Discharging)", "5": "Penuh (Full)"}
+
+            bat_curr_str = "Menghitung arus..."
+            ma_val = None
+            is_estimated = False
+            charge_uah_now = None
 
             for line in snap.get("BAT", "").splitlines():
                 if ":" not in line:
@@ -1845,10 +3048,59 @@ class RemoteControlApp:
                     bat_status = status_map.get(v, v)
                 elif k == "voltage" and v.isdigit():
                     bat_volt = f"{int(v)/1000.0:.2f} V ({v} mV)"
-                elif k == "Charge counter" and v.isdigit():
-                    bat_cap = f"{int(v)/1000.0:.0f} mAh"
+                elif k == "Charge counter" and v.lstrip("-").isdigit():
+                    charge_uah_now = int(v)
+                    if int(v) > 0:
+                        bat_cap = f"{int(v)/1000.0:.0f} mAh"
+                elif k.lower() in ("current now", "current average") and v.lstrip("-").isdigit():
+                    abs_i = abs(int(v))
+                    ma_val = (abs_i / 1000.0) if abs_i >= 5000 else float(abs_i)
 
-            # Peringatan Overheat
+            if ma_val is None:
+                for line in snap.get("CURR", "").splitlines():
+                    s = line.strip()
+                    if s.startswith("SYS_UA="):
+                        raw_str = s.split("=", 1)[1].strip()
+                        if raw_str.lstrip("-").isdigit():
+                            abs_i = abs(int(raw_str))
+                            ma_val = (abs_i / 1000.0) if abs_i >= 5000 else float(abs_i)
+                            if ma_val > 0:
+                                break
+                    else:
+                        m_c = re.search(r"current[^:]*:\s*(-?\d+)", s, re.IGNORECASE)
+                        if m_c and ma_val is None:
+                            abs_i = abs(int(m_c.group(1)))
+                            ma_val = (abs_i / 1000.0) if abs_i >= 5000 else float(abs_i)
+
+            if ma_val is None and charge_uah_now is not None and charge_uah_now > 0:
+                now_c = time.monotonic()
+                if self.prev_charge_uah is not None:
+                    diff_uah = abs(charge_uah_now - self.prev_charge_uah)
+                    dt_hours = (now_c - self.prev_charge_time) / 3600.0
+                    if diff_uah > 0 and dt_hours > 0:
+                        calc_ma = (diff_uah / 1000.0) / dt_hours
+                        if 5.0 <= calc_ma <= 6000.0:
+                            self.last_est_ma = calc_ma
+                        self.prev_charge_uah = charge_uah_now
+                        self.prev_charge_time = now_c
+                else:
+                    self.prev_charge_uah = charge_uah_now
+                    self.prev_charge_time = now_c
+
+                if self.last_est_ma is not None:
+                    ma_val = self.last_est_ma
+                    is_estimated = True
+                else:
+                    bat_curr_str = "Mengukur perubahan mAh..."
+
+            if ma_val is not None:
+                if ma_val > 0:
+                    sign_lbl = "Mengisi +" if "Charging" in bat_status else "Terpakai -"
+                    suffix = " (Estimasi Fuel-Gauge)" if is_estimated else ""
+                    bat_curr_str = f"{sign_lbl}{ma_val:.0f} mA{suffix}"
+                else:
+                    bat_curr_str = "0 mA (Standby)"
+
             if self.overheat_alert_enabled.get() and bat_temp_c >= 42.0:
                 now = time.monotonic()
                 if now - self.last_overheat_warn > 120:
@@ -1858,9 +3110,8 @@ class RemoteControlApp:
                         f"Suhu baterai HP mencapai {t_c:.1f}°C!\nKurangi beban berat atau lepas charger sementara.",
                         parent=self.root,
                     ))
-            soc_temp_str = f"{soc_temp_c:.1f}°C" if soc_temp_c is not None else "Tidak tersedia (Dibatasi SELinux)"
 
-            # --- Parsing Orientasi & Foreground App ---
+            # 10. Parsing Orientasi & Foreground App
             orient = "Tegak (Portrait)"
             fg_raw = "Beranda / Home"
             fg_pkg = ""
@@ -1874,8 +3125,7 @@ class RemoteControlApp:
             self.current_fg_pkg = fg_pkg
             fg_label = self.extract_app_name(fg_raw)
 
-            # --- Parsing GPU (Driver Kernel + Telemetri SurfaceFlinger/GL Memori) ---
-            # --- Parsing GPU (Driver Kernel + IRQ Hardware GPU + SurfaceFlinger) ---
+            # 11. Parsing GPU
             gpu_raw = snap.get("GPUFREQ", "").strip()
             gpu_act_raw = snap.get("GPUACT", "").strip()
             gpu_freq_str = "0% (Idle)"
@@ -1908,7 +3158,6 @@ class RemoteControlApp:
                     if m_flip and flips_val is None:
                         flips_val = int(m_flip.group(1))
                     elif ":" in s and any(k in s.lower() for k in ("mali", "gpu", "kgsl", "pvrsrv", "g3d")):
-                        # Hitung total hardware interrupt dari chip GPU di /proc/interrupts
                         irq_nums = [int(x) for x in s.split(":", 1)[1].split() if x.isdigit()]
                         gpu_irq_total += sum(irq_nums)
                     elif "GLES" in s and ("|" in s or "layer" in s.lower()):
@@ -1916,19 +3165,14 @@ class RemoteControlApp:
                     elif "HWC" in s and ("|" in s or "layer" in s.lower()):
                         hwc_layers += 1
 
-                # Prioritas 1: Hitung dari IRQ Hardware GPU (/proc/interrupts - jalan di Mali-G52!)
                 if gpu_irq_total > 0:
                     prev_irq = getattr(self, "prev_gpu_irq", None)
                     irq_rate = 0.0
                     if prev_irq is not None and gpu_irq_total >= prev_irq:
                         irq_rate = (gpu_irq_total - prev_irq) / dt_gpu
                     self.prev_gpu_irq = gpu_irq_total
-
-                    # Normalisasi rate interupsi GPU (umumnya 0 saat diam, 60-300+ IRQ/s saat merender aktif)
                     gpu_load = round(min(100.0, (irq_rate / 180.0) * 100.0), 1)
                     gpu_freq_str = f"{gpu_load:.1f}%  |  {irq_rate:.0f} GPU IRQ/s (Hardware Mali/GPU)"
-
-                # Prioritas 2: Hitung dari SurfaceFlinger flips (PowerVR / Samsung)
                 elif flips_val is not None:
                     fps_now = 0.0
                     if self.prev_gpu_flips is not None and flips_val >= self.prev_gpu_flips:
@@ -1936,8 +3180,6 @@ class RemoteControlApp:
                     self.prev_gpu_flips = flips_val
                     gpu_load = round(min(100.0, (fps_now / 60.0) * 85.0), 1)
                     gpu_freq_str = f"{fps_now:.0f} FPS  |  Compositor SurfaceFlinger"
-
-                # Prioritas 3: Hitung dari rasio layer GLES vs HWC SurfaceFlinger
                 else:
                     total_l = gles_layers + hwc_layers
                     if total_l > 0:
@@ -1945,84 +3187,87 @@ class RemoteControlApp:
                     gpu_freq_str = f"Layer GLES: {gles_layers} | HWC: {hwc_layers} (SurfaceFlinger)"
 
                 self.prev_gpu_time = now_gpu
-                
-            # --- Parsing Detail Koneksi Internet & Jaringan (NETINFO) ---
+
+            # 12. Parsing Detail Koneksi Internet & Jaringan (NETINFO)
             net_parsed = None
+            signal_dbm_val = None
             if "NETINFO" in snap:
-                 net_parsed = {
-                     "conn_type": "Tidak Terhubung / Offline",
-                     "operator": "-",
-                     "gen": "-",
-                     "signal": "-",
-                     "ip": "-",
-                     "dns": "-",
-                 }
-                 wifi_on = mobile_on = ""
-                 op_name = net_gen = ""
-                 dns_list, ip_list = [], []
-                 wifi_conn = False
-                 ssid_found = ""
-                 rssi_val = None
-                 cell_dbm = None
+                net_parsed = {
+                    "conn_type": "Tidak Terhubung / Offline",
+                    "operator": "-",
+                    "gen": "-",
+                    "signal": "-",
+                    "ip": "-",
+                    "dns": "-",
+                }
+                wifi_on = mobile_on = ""
+                op_name = net_gen = ""
+                dns_list, ip_list = [], []
+                wifi_conn = False
+                ssid_found = ""
+                rssi_val = None
+                cell_dbm = None
 
-                 for line in snap["NETINFO"].splitlines():
-                     s = line.strip()
-                     if s.startswith("WIFI_ON="):
-                         wifi_on = s.split("=", 1)[1].strip()
-                     elif s.startswith("DATA_ON="):
-                         mobile_on = s.split("=", 1)[1].strip()
-                     elif s.startswith("OP="):
-                         op_name = s.split("=", 1)[1].strip().strip(",")
-                     elif s.startswith("NETGEN="):
-                         net_gen = s.split("=", 1)[1].strip().strip(",")
-                     elif s.startswith(("DNS1=", "DNS2=")):
-                         d_val = s.split("=", 1)[1].strip()
-                         if d_val and d_val != "null":
-                             dns_list.append(d_val)
-                     elif "UP" in s and ("192." in s or "10." in s or "172." in s):
-                         parts = s.split()
-                         if len(parts) >= 3:
-                             ip_list.append(f"{parts[2]} ({parts[0]})")
-                     elif "mNetworkInfo" in s and "CONNECTED/CONNECTED" in s:
-                         wifi_conn = True
-                     elif "SSID:" in s and not ssid_found:
-                         m_s = re.search(r'SSID:\s*"?([^",]+)"?', s)
-                         if m_s and m_s.group(1) not in ("<unknown ssid>", "0x"):
-                             ssid_found = m_s.group(1)
-                     elif "RSSI:" in s and rssi_val is None:
-                         m_r = re.search(r"RSSI:\s*(-\d+)", s)
-                         if m_r:
-                             rssi_val = int(m_r.group(1))
-                     elif ("rsrp=" in s.lower() or "dbm=" in s.lower()) and cell_dbm is None:
-                         m_c = re.search(r"rsrp=(-\d+)|dbm=(-\d+)", s, re.IGNORECASE)
-                         if m_c:
-                             val = int(m_c.group(1) or m_c.group(2))
-                             if -140 <= val <= -40:
-                                 cell_dbm = val
+                for line in snap["NETINFO"].splitlines():
+                    s = line.strip()
+                    if s.startswith("WIFI_ON="):
+                        wifi_on = s.split("=", 1)[1].strip()
+                    elif s.startswith("DATA_ON="):
+                        mobile_on = s.split("=", 1)[1].strip()
+                    elif s.startswith("OP="):
+                        op_name = s.split("=", 1)[1].strip().strip(",")
+                    elif s.startswith("NETGEN="):
+                        net_gen = s.split("=", 1)[1].strip().strip(",")
+                    elif s.startswith(("DNS1=", "DNS2=")):
+                        d_val = s.split("=", 1)[1].strip()
+                        if d_val and d_val != "null":
+                            dns_list.append(d_val)
+                    elif "UP" in s and ("192." in s or "10." in s or "172." in s):
+                        parts = s.split()
+                        if len(parts) >= 3:
+                            ip_list.append(f"{parts[2]} ({parts[0]})")
+                    elif "mNetworkInfo" in s and "CONNECTED/CONNECTED" in s:
+                        wifi_conn = True
+                    elif "SSID:" in s and not ssid_found:
+                        m_s = re.search(r'SSID:\s*"?([^",]+)"?', s)
+                        if m_s and m_s.group(1) not in ("<unknown ssid>", "0x"):
+                            ssid_found = m_s.group(1)
+                    elif "RSSI:" in s and rssi_val is None:
+                        m_r = re.search(r"RSSI:\s*(-\d+)", s)
+                        if m_r:
+                            rssi_val = int(m_r.group(1))
+                    elif ("rsrp=" in s.lower() or "dbm=" in s.lower()) and cell_dbm is None:
+                        m_c = re.search(r"rsrp=(-\d+)|dbm=(-\d+)", s, re.IGNORECASE)
+                        if m_c:
+                            val = int(m_c.group(1) or m_c.group(2))
+                            if -140 <= val <= -40:
+                                cell_dbm = val
 
-                 if op_name:
-                     net_parsed["operator"] = f"Operator SIM: {op_name}"
-                 if net_gen:
-                     net_parsed["gen"] = net_gen
-                 if ip_list:
-                     net_parsed["ip"] = ", ".join(ip_list)
-                 if dns_list:
-                     net_parsed["dns"] = ", ".join(dns_list)
+                if op_name:
+                    net_parsed["operator"] = f"Operator SIM: {op_name}"
+                if net_gen:
+                    net_parsed["gen"] = net_gen
+                if ip_list:
+                    net_parsed["ip"] = ", ".join(ip_list)
+                if dns_list:
+                    net_parsed["dns"] = ", ".join(dns_list)
 
-                 if wifi_conn or wifi_on in ("1", "2") and ip_list and any("wlan" in x for x in ip_list):
-                     net_parsed["conn_type"] = "📶 Wi-Fi Terhubung"
-                     if ssid_found:
-                         net_parsed["operator"] = f"Wi-Fi: {ssid_found}" + (f" (SIM: {op_name})" if op_name else "")
-                     if rssi_val is not None:
-                         qual = "Sangat Kuat" if rssi_val >= -55 else ("Bagus" if rssi_val >= -70 else "Lemah")
-                         net_parsed["signal"] = f"{rssi_val} dBm ({qual})"
-                 elif mobile_on == "1":
-                     net_parsed["conn_type"] = "📡 Paket Data Seluler (Mobile Data)"
-                     if cell_dbm is not None:
-                         qual = "Sangat Kuat" if cell_dbm >= -85 else ("Cukup Baik" if cell_dbm >= -105 else "Lemah")
-                         net_parsed["signal"] = f"{cell_dbm} dBm ({qual})"
+                if wifi_conn or (wifi_on in ("1", "2") and any("wlan" in x for x in ip_list)):
+                    net_parsed["conn_type"] = "📶 Wi-Fi Terhubung"
+                    if ssid_found:
+                        net_parsed["operator"] = f"Wi-Fi: {ssid_found}" + (f" (SIM: {op_name})" if op_name else "")
+                    if rssi_val is not None:
+                        signal_dbm_val = rssi_val
+                        qual = "Sangat Kuat" if rssi_val >= -55 else ("Bagus" if rssi_val >= -70 else "Lemah")
+                        net_parsed["signal"] = f"{rssi_val} dBm ({qual})"
+                elif mobile_on == "1":
+                    net_parsed["conn_type"] = "📡 Paket Data Seluler (Mobile Data)"
+                    if cell_dbm is not None:
+                        signal_dbm_val = cell_dbm
+                        qual = "Sangat Kuat" if cell_dbm >= -85 else ("Cukup Baik" if cell_dbm >= -105 else "Lemah")
+                        net_parsed["signal"] = f"{cell_dbm} dBm ({qual})"
 
-            # --- Parsing Daftar Proses Real-Time (/proc/[pid]/stat) ---
+            # 13. Parsing Daftar Proses Real-Time
             procs = []
             if on_proc_page and "PROCS" in snap:
                 procs = self._parse_proc_batch_snapshot(
@@ -2033,82 +3278,8 @@ class RemoteControlApp:
                     tot_kb,
                 )
                 self.last_raw_processes = procs
-                
-            # --- Parsing Arus Listrik Baterai (mA) + Fallback Delta Charge Counter ---
-            bat_curr_str = "Menghitung arus..."
-            ma_val = None
-            is_estimated = False
-            charge_uah_now = None
 
-            # 1. Cek langsung dari dumpsys battery (Samsung One UI sering menaruh 'current now' di sini)
-            for line in snap.get("BAT", "").splitlines():
-                if ":" not in line:
-                    continue
-                k, v = [x.strip() for x in line.split(":", 1)]
-                if k == "Charge counter" and v.lstrip("-").isdigit():
-                    charge_uah_now = int(v)
-                elif k.lower() in ("current now", "current average") and v.lstrip("-").isdigit():
-                    abs_i = abs(int(v))
-                    ma_val = (abs_i / 1000.0) if abs_i >= 5000 else float(abs_i)
-
-            # 2. Cek dari sysfs / dumpsys batteryproperties jika belum dapat
-            if ma_val is None:
-                for line in snap.get("CURR", "").splitlines():
-                    s = line.strip()
-                    if s.startswith("SYS_UA="):
-                        raw_str = s.split("=", 1)[1].strip()
-                        if raw_str.lstrip("-").isdigit():
-                            abs_i = abs(int(raw_str))
-                            ma_val = (abs_i / 1000.0) if abs_i >= 5000 else float(abs_i)
-                            if ma_val > 0:
-                                break
-                    else:
-                        m_c = re.search(r"current[^:]*:\s*(-?\d+)", s, re.IGNORECASE)
-                        if m_c and ma_val is None:
-                            abs_i = abs(int(m_c.group(1)))
-                            ma_val = (abs_i / 1000.0) if abs_i >= 5000 else float(abs_i)
-
-            # 3. Fallback non-root Samsung: hitung I = dQ / dt dari perubahan Charge counter (uAh)
-            if ma_val is None and charge_uah_now is not None and charge_uah_now > 0:
-                now_c = time.monotonic()
-                if self.prev_charge_uah is not None:
-                    diff_uah = abs(charge_uah_now - self.prev_charge_uah)
-                    dt_hours = (now_c - self.prev_charge_time) / 3600.0
-                    # Perbarui estimasi setiap kali counter fuel-gauge bergerak
-                    if diff_uah > 0 and dt_hours > 0:
-                        calc_ma = (diff_uah / 1000.0) / dt_hours
-                        if 5.0 <= calc_ma <= 6000.0:
-                            self.last_est_ma = calc_ma
-                        self.prev_charge_uah = charge_uah_now
-                        self.prev_charge_time = now_c
-                else:
-                    self.prev_charge_uah = charge_uah_now
-                    self.prev_charge_time = now_c
-
-                if self.last_est_ma is not None:
-                    ma_val = self.last_est_ma
-                    is_estimated = True
-                else:
-                    bat_curr_str = "Mengukur perubahan mAh..."
-
-            if ma_val is not None:
-                if ma_val > 0:
-                    sign_lbl = "Mengisi +" if "Charging" in bat_status else "Terpakai -"
-                    suffix = " (Estimasi Fuel-Gauge)" if is_estimated else ""
-                    bat_curr_str = f"{sign_lbl}{ma_val:.0f} mA{suffix}"
-                else:
-                    bat_curr_str = "0 mA (Standby)"
-
-            # --- Parsing Status Layar & Mode Hemat Daya ---
-            screen_state = "Menyala (Aktif)"
-            power_saver_str = "Nonaktif"
-            for line in snap.get("PWR", "").splitlines():
-              if ("mWakefulness=" in line and ("Asleep" in line or "Dormant" in line)) or "state=OFF" in line:
-                  screen_state = "Mati / Terkunci"
-              elif line.startswith("LOWPWR="):
-                  power_saver_str = "Aktif (Mode Hemat Daya)" if line.split("=", 1)[1].strip() == "1" else "Nonaktif"
-                  
-            # --- Parsing IP Lokal & Server DNS ---
+            # 14. Parsing IP Lokal & Server DNS
             ip_list, dns_list = [], []
             for line in snap.get("IPDNS", "").splitlines():
                 s = line.strip()
@@ -2127,8 +3298,8 @@ class RemoteControlApp:
 
             local_ip_str = ", ".join(ip_list) if ip_list else "-"
             dns_str = ", ".join(dns_list) if dns_list else "-"
-            
-            # --- Update UI Sekaligus ---
+
+            # 15. Update UI Sekaligus
             def _apply_ui():
                 self.dashboard_connection.set("Terhubung (Real-Time 1s ADB Aktif)")
                 self.dashboard_cpu_freq.set(cpu_freq_str)
@@ -2142,6 +3313,24 @@ class RemoteControlApp:
 
                 self.dashboard_gpu_freq.set(gpu_freq_str)
                 self.dashboard_storage.set(drv_str)
+
+                self.latest_metrics.update({
+                    "cpu_pct": cpu_pct,
+                    "mem_pct": mem_pct,
+                    "swap_pct": swap_pct,
+                    "drv_pct": drv_pct,
+                    "bat_pct": bat_level_num,
+                    "bat_temp": bat_temp_c,
+                    "soc_temp": soc_temp_c if soc_temp_c is not None else 0.0,
+                    "bat_status": bat_status,
+                    "ma_val": ma_val,
+                    "power_saver": is_low_pwr,
+                    "screen_timeout_ms": timeout_ms_val,
+                    "uptime_sec": uptime_secs,
+                    "brand_model": self.dashboard_model.get(),
+                    "signal_dbm": signal_dbm_val if signal_dbm_val is not None else self.latest_metrics.get("signal_dbm"),
+                    "ios_devices": ios_devs,
+                })
 
                 self.dashboard_battery_curr.set(bat_curr_str)
                 self.dashboard_battery_level.set(bat_level_str)
@@ -2186,13 +3375,14 @@ class RemoteControlApp:
 
             self.root.after(0, _apply_ui)
         except Exception as exc:
-            def _on_disconnect():
-                self.status.set(f"⚠️ Koneksi HP terputus: {exc}")
+            err_msg = str(exc)
+
+            def _on_disconnect(msg=err_msg):
+                self.status.set(f"⚠️ Koneksi HP terputus: {msg}")
                 self.device.set("")
                 self._reset_device_state()
+
             self.root.after(0, _on_disconnect)
-        finally:
-            self.is_polling = False
             
     def _parse_top_snapshot(self, output_top):
         """Helper cepat untuk mem-parsing output section TOP dari snapshot real-time."""
@@ -2519,20 +3709,19 @@ class RemoteControlApp:
             threading.Thread(target=_stop_and_pull, daemon=True).start()
 
     def send_remote_keyboard_text(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat HP terlebih dahulu.", parent=self.root)
+            return
         txt = self.remote_text_input.get()
         if not txt:
             return
         try:
-            self.os_handler.send_text_to_device(self.device.get().strip(), txt)
+            self.os_handler.send_text_to_device(device_id, txt)
             self.remote_text_input.set("")
             self.status.set("Teks dikirim ke HP.")
         except Exception as exc:
             self.show_error("Gagal Kirim Teks", exc)
-
-    def pull_device_clipboard(self):
-        device_id = self.device.get().strip()
-        if not device_id:
-            return
 
         def _worker():
             clip_txt = self.os_handler.get_device_clipboard(device_id)
@@ -2998,6 +4187,16 @@ class RemoteControlApp:
         self.total_session_bytes = 0
         self.all_apps_cache.clear()
         self.last_raw_processes.clear()
+        # Di dalam _reset_device_state(), tambahkan reset variabel QC:
+        self.qc_serial_no.set("Belum dipindai (klik 'Cek Kelayakan HP Baru')")
+        self.qc_build_info.set("-")
+        self.qc_bootloader_state.set("-")
+        self.qc_root_status.set("-")
+        self.qc_battery_full_cap.set("-")
+        self.qc_cameras_info.set("-")
+        self.qc_sensors_info.set("-")
+        self.qc_biometric_sim_info.set("-")
+        self.qc_summary_verdict.set("Belum dicek")
 
         # Reset seluruh StringVar kembali ke "-"
         vars_to_reset = [
@@ -3041,6 +4240,237 @@ class RemoteControlApp:
                 chart = getattr(self, chart_name)
                 chart.data = deque([0.0] * chart.data.maxlen, maxlen=chart.data.maxlen)
                 chart.redraw()
+    
+    # Handler seleksi seret (drag) & operasi file/backup di File Manager:
+    def _on_fm_press_start(self, event):
+        row_id = self.fm_tree.identify_row(event.y)
+        if row_id:
+            self.drag_selecting = True
+            self.drag_anchor_item = row_id
+
+    def _on_fm_drag_select(self, event):
+        if not self.drag_selecting or not self.drag_anchor_item:
+            return
+        curr_row = self.fm_tree.identify_row(event.y)
+        if not curr_row:
+            return
+        children = list(self.fm_tree.get_children())
+        if self.drag_anchor_item in children and curr_row in children:
+            i1 = children.index(self.drag_anchor_item)
+            i2 = children.index(curr_row)
+            lo, hi = min(i1, i2), max(i1, i2)
+            self.fm_tree.selection_set(children[lo:hi + 1])
+
+    def _on_fm_press_end(self, _event):
+        self.drag_selecting = False
+        self.drag_anchor_item = None
+
+    def _get_backup_root_dir(self):
+        b_dir = os.path.join(os.path.expanduser("~"), "Downloads", "DroidPulse_Backup")
+        os.makedirs(b_dir, exist_ok=True)
+        return b_dir
+
+    def pull_selected_android_items(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat HP terlebih dahulu.", parent=self.root)
+            return
+        sel = self.fm_tree.selection()
+        if not sel:
+            messagebox.showwarning("Pilih Item", "Pilih 1 atau beberapa file/folder di tabel terlebih dahulu.", parent=self.root)
+            return
+
+        dest_dir = filedialog.askdirectory(title="Pilih Folder Tujuan di Laptop", initialdir=self._get_backup_root_dir(), parent=self.root)
+        if not dest_dir:
+            return
+
+        curr_dir = self.current_android_path.get().rstrip("/") or "/sdcard"
+        items_to_pull = [(self.fm_tree.item(i)["values"][0], self.fm_tree.item(i)["values"][1]) for i in sel]
+        self.status.set(f"📥 Menarik {len(items_to_pull)} item terpilih ke laptop...")
+
+        def _worker():
+            ok_cnt = 0
+            err_list = []
+            for ftype, name in items_to_pull:
+                remote_p = f"{curr_dir}/{name}"
+                local_p = os.path.join(dest_dir, name)
+                try:
+                    if "Folder" in ftype:
+                        os.makedirs(local_p, exist_ok=True)
+                        run_adb_cmd(device_id, args=["pull", f"{remote_p}/.", local_p], timeout=240)
+                    else:
+                        run_adb_cmd(device_id, args=["pull", remote_p, local_p], timeout=180)
+                    ok_cnt += 1
+                except Exception as exc:
+                    err_list.append(f"{name}: {exc}")
+
+            def _done():
+                self.status.set(f"✅ Selesai menarik {ok_cnt}/{len(items_to_pull)} item terpilih.")
+                msg = f"Berhasil menarik {ok_cnt} dari {len(items_to_pull)} item ke:\n{dest_dir}"
+                if err_list:
+                    msg += "\n\nKendala:\n" + "\n".join(err_list[:8])
+                messagebox.showinfo("Hasil Tarik Item Terpilih", msg, parent=self.root)
+
+            self.root.after(0, _done)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def pull_selected_folders_content(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat HP terlebih dahulu.", parent=self.root)
+            return
+        sel = self.fm_tree.selection()
+        if not sel:
+            messagebox.showwarning("Pilih Folder", "Pilih folder yang ingin diambil seluruh isinya.", parent=self.root)
+            return
+
+        folders = [self.fm_tree.item(i)["values"][1] for i in sel if "Folder" in str(self.fm_tree.item(i)["values"][0])]
+        if not folders:
+            messagebox.showwarning("Bukan Folder", "Item terpilih bukan folder. Gunakan 'Tarik Terpilih ke Laptop' untuk file.", parent=self.root)
+            return
+
+        dest_dir = filedialog.askdirectory(title="Pilih Folder Tujuan di Laptop", initialdir=self._get_backup_root_dir(), parent=self.root)
+        if not dest_dir:
+            return
+
+        curr_dir = self.current_android_path.get().rstrip("/") or "/sdcard"
+        self.status.set(f"📁 Mengambil seluruh isi {len(folders)} folder terpilih...")
+
+        def _worker():
+            ok_cnt = 0
+            err_list = []
+            for fname in folders:
+                remote_folder = f"{curr_dir}/{fname}"
+                local_folder = os.path.join(dest_dir, fname)
+                os.makedirs(local_folder, exist_ok=True)
+                try:
+                    run_adb_cmd(device_id, args=["pull", f"{remote_folder}/.", local_folder], timeout=300)
+                    ok_cnt += 1
+                except Exception as exc:
+                    err_list.append(f"{fname}: {exc}")
+
+            def _done():
+                self.status.set(f"✅ Selesai mengambil isi {ok_cnt}/{len(folders)} folder.")
+                msg = f"Seluruh isi folder yang dapat diakses telah disalin ke:\n{dest_dir}"
+                if err_list:
+                    msg += "\n\nBeberapa item/sub-folder terkendala:\n" + "\n".join(err_list[:8])
+                messagebox.showinfo("Hasil Ambil Isi Folder", msg, parent=self.root)
+
+            self.root.after(0, _done)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def pull_all_user_data(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat HP terlebih dahulu.", parent=self.root)
+            return
+
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        target_root = os.path.join(self._get_backup_root_dir(), f"Data_Pengguna_{device_id}_{stamp}")
+        os.makedirs(target_root, exist_ok=True)
+        self.status.set("📦 Mengambil semua data pengguna (Foto, Video, Dokumen, Download, dll.)...")
+
+        def _worker():
+            pulled_ok = []
+            skipped_or_err = []
+            try:
+                top_entries = self.os_handler.list_sdcard_top_entries(device_id)
+                system_or_app_folders = {"Android"}
+                for name in top_entries:
+                    if name in system_or_app_folders:
+                        continue
+                    remote_p = f"/sdcard/{name}"
+                    local_p = os.path.join(target_root, name)
+                    try:
+                        run_adb_cmd(device_id, args=["pull", remote_p, local_p], timeout=300)
+                        pulled_ok.append(name)
+                    except Exception as exc:
+                        skipped_or_err.append(f"{name}: {exc}")
+
+                try:
+                    media_out = os.path.join(target_root, "Android_media")
+                    os.makedirs(media_out, exist_ok=True)
+                    run_adb_cmd(device_id, args=["pull", "/sdcard/Android/media/.", media_out], timeout=240)
+                    pulled_ok.append("Android/media")
+                except Exception:
+                    pass
+            except Exception as exc:
+                skipped_or_err.append(f"Daftar /sdcard: {exc}")
+
+            def _done():
+                self.status.set(f"✅ Selesai mengambil {len(pulled_ok)} kelompok data pengguna.")
+                summary = (
+                    f"Data pengguna tersimpan di:\n{target_root}\n\n"
+                    f"Berhasil diambil ({len(pulled_ok)}): {', '.join(pulled_ok[:15]) or '-'}"
+                )
+                if skipped_or_err:
+                    summary += f"\n\nCatatan/Lewati ({len(skipped_or_err)}): " + "; ".join(skipped_or_err[:5])
+                messagebox.showinfo("Ambil Semua Data HP (Non-Bawaan)", summary, parent=self.root)
+
+            self.root.after(0, _done)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def pull_all_device_data_including_built_in(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat HP terlebih dahulu.", parent=self.root)
+            return
+
+        if not messagebox.askyesno(
+            "Konfirmasi Ambil Keseluruhan Data",
+            "Ini akan menarik seluruh isi penyimpanan /sdcard (termasuk folder Android/media & Android/obb bila diizinkan OS) ke laptop.\n"
+            "Proses dapat memakan waktu tergantung ukuran data. Lanjutkan?",
+            parent=self.root,
+        ):
+            return
+
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        target_root = os.path.join(self._get_backup_root_dir(), f"Keseluruhan_Data_{device_id}_{stamp}")
+        os.makedirs(target_root, exist_ok=True)
+        self.status.set("🗄️ Sedang menarik keseluruhan data perangkat ke laptop...")
+
+        def _worker():
+            pulled_ok = []
+            restricted = []
+            try:
+                top_entries = self.os_handler.list_sdcard_top_entries(device_id)
+                for name in top_entries:
+                    remote_p = f"/sdcard/{name}"
+                    local_p = os.path.join(target_root, name)
+                    try:
+                        run_adb_cmd(device_id, args=["pull", remote_p, local_p], timeout=600)
+                        pulled_ok.append(name)
+                    except Exception as exc:
+                        restricted.append(f"{name} ({str(exc).splitlines()[0] if str(exc) else 'akses terbatas'})")
+
+                for extra_dir in ("/sdcard/Android/media", "/sdcard/Android/obb"):
+                    sub_name = "Android_" + os.path.basename(extra_dir)
+                    local_sub = os.path.join(target_root, sub_name)
+                    try:
+                        os.makedirs(local_sub, exist_ok=True)
+                        run_adb_cmd(device_id, args=["pull", f"{extra_dir}/.", local_sub], timeout=600)
+                        pulled_ok.append(extra_dir)
+                    except Exception:
+                        restricted.append(f"{extra_dir} (dibatasi Android/SELinux)")
+            except Exception as exc:
+                restricted.append(str(exc))
+
+            def _done():
+                self.status.set(f"✅ Selesai menarik keseluruhan data ({len(pulled_ok)} bagian).")
+                msg = (
+                    f"Folder backup keseluruhan:\n{target_root}\n\n"
+                    f"Berhasil ditarik ({len(pulled_ok)}): {', '.join(pulled_ok) or '-'}"
+                )
+                if restricted:
+                    msg += "\n\nDibatasi sistem/izin HP:\n• " + "\n• ".join(restricted[:10])
+                messagebox.showinfo("Hasil Ambil Keseluruhan Data", msg, parent=self.root)
+
+            self.root.after(0, _done)
+
+        threading.Thread(target=_worker, daemon=True).start()
     
     def start_mirroring(self):
         if self.device.get():
