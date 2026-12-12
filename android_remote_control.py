@@ -129,7 +129,12 @@ class AreaSparkline(tk.Canvas):
             y = pad_top + plot_h * (1.0 - frac)
             val_tick = max_val * frac
             self.create_line(pad_left, y, w - pad_right, y, fill=self.grid_color, dash=(3, 3))
-            tick_lbl = f"{val_tick:.0f}{self.unit}" if self.unit == "%" else f"{val_tick:.0f}"
+            if self.unit == "%":
+                tick_lbl = f"{val_tick:.0f}%"
+            elif val_tick >= 1024:
+                tick_lbl = f"{val_tick / 1024.0:.1f}M"
+            else:
+                tick_lbl = f"{val_tick:.0f}K"
             self.create_text(
                 pad_left - 8, y,
                 text=tick_lbl,
@@ -198,6 +203,7 @@ class AreaSparkline(tk.Canvas):
                 last_x - 4, last_y - 4, last_x + 4, last_y + 4,
                 fill=self.line_color, outline=self.text_color, width=1.5
             )
+            
 class ScrollableFrame(ttk.Frame):
     def __init__(self, container, bg_color="#1E1E1E", *args, **kwargs):
         super().__init__(container, *args, **kwargs)
@@ -205,58 +211,75 @@ class ScrollableFrame(ttk.Frame):
         self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.scrollable_inner = ttk.Frame(self.canvas, padding=10)
 
-        self.scrollable_inner.bind(
-            "<Configure>",
-            lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")),
-        )
         self.canvas_window = self.canvas.create_window((0, 0), window=self.scrollable_inner, anchor="nw")
 
-        def _sync_canvas_window(event):
-            req_h = self.scrollable_inner.winfo_reqheight()
-            target_h = max(event.height, req_h)
-            self.canvas.itemconfig(self.canvas_window, width=event.width, height=target_h)
-
-        self.canvas.bind("<Configure>", _sync_canvas_window)
-        self.scrollable_inner.bind(
-            "<Configure>",
-            lambda e: [
-                self.canvas.configure(scrollregion=self.canvas.bbox("all")),
-                self.canvas.itemconfig(
-                    self.canvas_window,
-                    height=max(self.canvas.winfo_height(), e.height),
-                ),
-            ],
-        )
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
+        self.scrollable_inner.bind("<Configure>", self._on_inner_configure)
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        
+
         self.canvas.pack(side="left", fill="both", expand=True)
         self.scrollbar.pack(side="right", fill="y")
+        
+        self._bind_mouse()
+        self.bind("<Enter>", self._bind_mouse)
+        self.bind("<Leave>", self._unbind_mouse)
 
-        # Aktifkan scroll hanya saat mouse berada di dalam area canvas ini
-        self.canvas.bind("<Enter>", self._bind_mouse)
-        self.canvas.bind("<Leave>", self._unbind_mouse)
+    def _on_canvas_configure(self, event):
+        self.refresh_scroll_region(width=event.width, height=event.height)
+
+    def _on_inner_configure(self, _event=None):
+        self.refresh_scroll_region()
+
+    def refresh_scroll_region(self, width=None, height=None):
+        self.update_idletasks()
+        cw = width if width is not None else max(self.canvas.winfo_width(), 300)
+        ch = height if height is not None else max(self.canvas.winfo_height(), 200)
+        req_h = self.scrollable_inner.winfo_reqheight()
+        target_h = max(ch, req_h + 24)
+        self.canvas.itemconfig(self.canvas_window, width=cw, height=target_h)
+        self.canvas.configure(scrollregion=(0, 0, cw, target_h))
 
     def _bind_mouse(self, _event=None):
         self.canvas.bind_all("<MouseWheel>", self._on_mousewheel)
         self.canvas.bind_all("<Button-4>", self._on_mousewheel_linux)
         self.canvas.bind_all("<Button-5>", self._on_mousewheel_linux)
 
-    def _unbind_mouse(self, _event=None):
+    def _unbind_mouse(self, event=None):
+        if event is not None and event.widget is not self:
+            return
         self.canvas.unbind_all("<MouseWheel>")
         self.canvas.unbind_all("<Button-4>")
         self.canvas.unbind_all("<Button-5>")
 
+    def _is_pointer_inside(self):
+        """Pastikan kursor memang berada di dalam area ScrollableFrame ini."""
+        try:
+            px, py = self.winfo_pointerxy()
+            widget_under = self.winfo_containing(px, py)
+            curr = widget_under
+            while curr is not None:
+                if curr is self:
+                    return True
+                curr = getattr(curr, "master", None)
+        except Exception:
+            pass
+        return False
+
     def _is_over_scrollable_child(self, widget):
-        """Mengecek apakah kursor sedang berada di atas Treeview atau Text widget."""
+        """Abaikan scroll halaman hanya jika kursor di atas Treeview atau Text yang meluap."""
         curr = widget
         while curr is not None:
-            if isinstance(curr, (ttk.Treeview, tk.Text)):
+            if isinstance(curr, ttk.Treeview):
                 return True
+            if isinstance(curr, tk.Text):
+                first, last = curr.yview()
+                if first > 0.0 or last < 1.0:
+                    return True
             curr = getattr(curr, "master", None)
         return False
 
     def _on_mousewheel(self, event):
-        if self._is_over_scrollable_child(event.widget):
+        if not self._is_pointer_inside() or self._is_over_scrollable_child(event.widget):
             return
         try:
             self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
@@ -264,14 +287,15 @@ class ScrollableFrame(ttk.Frame):
             pass
 
     def _on_mousewheel_linux(self, event):
-        if self._is_over_scrollable_child(event.widget):
+        if not self._is_pointer_inside() or self._is_over_scrollable_child(event.widget):
             return
         try:
             direction = -1 if event.num == 4 else 1
             self.canvas.yview_scroll(direction, "units")
         except Exception:
             pass
-
+            
+            
 class RemoteControlApp:
     def __init__(self, root):
         self.root = root
@@ -504,6 +528,14 @@ class RemoteControlApp:
         self.style.configure("TLabel", background=t["bg"], foreground=t["fg"], font=("DejaVu Sans", 11))
         self.style.configure("Card.TLabel", background=t["card_bg"], foreground=t["fg"], font=("DejaVu Sans", 10))
         self.style.configure("TCheckbutton", background=t["card_bg"], foreground=t["fg"], font=("DejaVu Sans", 11))
+        self.style.configure(
+            "Horizontal.TProgressbar",
+            troughcolor=t["sidebar_bg"],
+            background=t["accent"],
+            bordercolor=t["border"],
+            lightcolor=t["accent"],
+            darkcolor=t["accent"],
+        )
 
         # 2. Styling Semua Button (Besar, Tegas & Modern)
         btn_bg = "#334155" if mode == "dark" else "#E2E8F0"
@@ -657,7 +689,28 @@ class RemoteControlApp:
         for box_name in ("macro_output_box", "raw_mem_box"):
             if hasattr(self, box_name):
                 getattr(self, box_name).configure(bg=t["card_bg"], fg=t["fg"], insertbackground=t["fg"])
+        
+        # Perbarui kartu Hero Dokter HP saat berpindah tema
+        if hasattr(self, "doc_hero_card"):
+            self.doc_hero_card.configure(bg=t["card_bg"], highlightbackground=t["hero_border"])
+            self.doc_badge_lbl.configure(fg=t["hero_badge_fg"])
+            self.doc_score_lbl.configure(fg=t["hero_badge_fg"])
+            self.doc_ctx_lbl.configure(fg=t["hero_ctx_fg"])
+            self.doc_title_lbl.configure(fg=t["fg"])
+            self.doc_desc_lbl.configure(fg=t["muted"])
+            if hasattr(self, "doc_percent_lbl"):
+                self.doc_percent_lbl.configure(fg=t["accent"])
+            for w in getattr(self, "doc_hero_labels", []):
+                if w.winfo_exists():
+                    w.configure(bg=t["card_bg"])
 
+        # Perbarui kotak laporan teks & seluruh kartu hasil diagnosa yang sudah dirender
+        if hasattr(self, "sec_report_box"):
+            self.sec_report_box.configure(bg=t["card_bg"], fg=t["fg"], insertbackground=t["fg"])
+
+        if hasattr(self, "_restyle_doctor_cards"):
+            self._restyle_doctor_cards()
+        
         self._highlight_active_nav()
 
     def _on_nav_hover(self, btn, key, entering):
@@ -749,7 +802,7 @@ class RemoteControlApp:
         self.btn_theme = ttk.Button(dev_frame, text="☀️ Mode Terang", command=self.toggle_theme)
         self.btn_theme.pack(side="left", padx=(0, 10))
         ttk.Label(dev_frame, text="Perangkat HP:").pack(side="left", padx=4)
-        self.device_combo = ttk.Combobox(dev_frame, textvariable=self.device, state="readonly", width=22)
+        self.device_combo = ttk.Combobox(dev_frame, textvariable=self.device, state="readonly", width=17)
         self.device_combo.pack(side="left", padx=4)
         ttk.Button(dev_frame, text="🔄 Refresh Perangkat", command=self.refresh_devices).pack(side="left", padx=4)
 
@@ -1059,6 +1112,35 @@ class RemoteControlApp:
         )
         self.doc_desc_lbl.pack(fill="x", pady=(0, 12))
         self.doc_hero_labels.append(self.doc_desc_lbl)
+        
+        # State animasi persen diagnosa
+        self.is_diagnosing = False
+        self.diag_anim_job = None
+        self.diag_percent = 0
+
+        # Bar progress + angka persen saja (tanpa teks tahapan)
+        self.doc_loading_frame = tk.Frame(hero, bg=t["card_bg"])
+        self.doc_hero_labels.append(self.doc_loading_frame)
+
+        self.doc_progress_bar = ttk.Progressbar(
+            self.doc_loading_frame,
+            mode="determinate",
+            maximum=100,
+            value=0,
+        )
+        self.doc_progress_bar.pack(side="left", fill="x", expand=True, padx=(0, 10))
+
+        self.doc_percent_lbl = tk.Label(
+            self.doc_loading_frame,
+            text="0%",
+            font=("DejaVu Sans", 10, "bold"),
+            fg=t["accent"],
+            bg=t["card_bg"],
+            width=5,
+            anchor="e",
+        )
+        self.doc_percent_lbl.pack(side="right")
+        self.doc_hero_labels.append(self.doc_percent_lbl)
 
         hero.bind("<Configure>", lambda e: [
             self.doc_ctx_lbl.configure(wraplength=max(280, e.width - 40)),
@@ -1264,8 +1346,68 @@ class RemoteControlApp:
         if hasattr(pg, "refresh_scroll_region"):
             pg.refresh_scroll_region()
 
+    def _start_diag_animation(self):
+        self.is_diagnosing = True
+        self.diag_percent = 0
+        t = THEMES[self.current_theme]
+
+        self.doc_loading_frame.configure(bg=t["card_bg"])
+        self.doc_percent_lbl.configure(bg=t["card_bg"], fg=t["accent"], text="0%")
+        self.doc_progress_bar.configure(value=0)
+
+        self.doc_loading_frame.pack(fill="x", pady=(0, 10), before=self.btn_doctor_diagnose)
+        self.btn_doctor_diagnose.configure(state="disabled")
+        self.btn_doctor_one_click.configure(state="disabled")
+        self.doc_primary_btn_text.set("⏳ 0%")
+        self.doc_health_score.set("0%")
+
+        self._tick_diag_animation()
+
+    def _tick_diag_animation(self):
+        if not self.is_diagnosing:
+            return
+
+        # Naik cepat di awal lalu melambat hingga mentok di 95% sambil menunggu ADB selesai
+        if self.diag_percent < 45:
+            self.diag_percent += 5
+        elif self.diag_percent < 75:
+            self.diag_percent += 3
+        elif self.diag_percent < 95:
+            self.diag_percent += 1
+
+        pct_str = f"{self.diag_percent}%"
+        self.doc_progress_bar.configure(value=self.diag_percent)
+        self.doc_percent_lbl.configure(text=pct_str)
+        self.doc_primary_btn_text.set(f"⏳ {pct_str}")
+        self.doc_health_score.set(pct_str)
+
+        self.diag_anim_job = self.root.after(90, self._tick_diag_animation)
+
+    def _stop_diag_animation(self, success=True):
+        self.is_diagnosing = False
+        if self.diag_anim_job:
+            self.root.after_cancel(self.diag_anim_job)
+            self.diag_anim_job = None
+
+        if success:
+            self.doc_progress_bar.configure(value=100)
+            self.doc_percent_lbl.configure(text="100%")
+            self.doc_primary_btn_text.set("100%")
+            self.root.update_idletasks()
+            self.root.after(220, self._hide_diag_bar)
+        else:
+            self._hide_diag_bar()
+
+    def _hide_diag_bar(self):
+        self.doc_loading_frame.pack_forget()
+        self.btn_doctor_diagnose.configure(state="normal")
+        self.btn_doctor_one_click.configure(state="normal")
+    
     def start_full_diagnosis(self):
         """Dijalankan saat pengguna menekan tombol Diagnosa: memeriksa kondisi nyata perangkat & memunculkan hasil."""
+        if self.is_diagnosing:
+            return
+
         dev_id = self.device.get().strip()
         ios_devs = self.latest_metrics.get("ios_devices", [])
 
@@ -1282,25 +1424,33 @@ class RemoteControlApp:
                 return
 
         self.status.set("🩺 Sedang melakukan diagnosa menyeluruh ke perangkat...")
+        self._start_diag_animation()
 
         def _worker():
             try:
                 if dev_id:
                     deep_raw = self.os_handler.run_deep_doctor_scan(dev_id)
                     hc_data = self.os_handler.scan_hidden_and_cache_items(dev_id)
-                    self.root.after(0, lambda d_raw=deep_raw, h_data=hc_data: (
-                        self._apply_android_diagnosis(dev_id, d_raw, h_data)
-                    ))
+                    self.root.after(0, lambda d_raw=deep_raw, h_data=hc_data: [
+                        self._stop_diag_animation(success=True),
+                        self._apply_android_diagnosis(dev_id, d_raw, h_data),
+                    ])
                 elif ios_devs:
                     ios_infos = []
                     for d in ios_devs:
                         b_info = get_ios_basic_info(d["udid"]) if d.get("source") == "idevice_id" else {}
                         ios_infos.append({"dev": d, "info": b_info})
-                    self.root.after(0, lambda info_list=ios_infos: (
-                        self._apply_ios_diagnosis(info_list)
-                    ))
+                    self.root.after(0, lambda info_list=ios_infos: [
+                        self._stop_diag_animation(success=True),
+                        self._apply_ios_diagnosis(info_list),
+                    ])
             except Exception as exc:
-                self.root.after(0, lambda err=exc: self.show_error("Gagal Menjalankan Diagnosa", err))
+                self.root.after(0, lambda err=exc: [
+                    self._stop_diag_animation(success=False),
+                    self.doc_primary_btn_text.set("🩺 Mulai Diagnosa HP Sekarang"),
+                    self.doc_health_score.set("Gagal"),
+                    self.show_error("Gagal Menjalankan Diagnosa", err),
+                ])
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -1677,6 +1827,11 @@ class RemoteControlApp:
         self.doc_results_container.pack(fill="x", pady=(0, 12))
         self._render_finding_cards(findings)
 
+        # Paksa hitung ulang ukuran kartu setelah wraplength selesai di-layout pada diagnosa pertama
+        self.root.update_idletasks()
+        self._refresh_active_scroll()
+        self.root.after(150, self._refresh_active_scroll)
+
         report_lines = [
             f"Waktu Pemindaian : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
             f"Perangkat        : {brand_model} [{device_id}]",
@@ -1756,6 +1911,10 @@ class RemoteControlApp:
         self.doc_primary_btn_text.set("🔄 Diagnosa Ulang Perangkat")
         self.doc_results_container.pack(fill="x", pady=(0, 12))
         self._render_finding_cards(findings)
+        
+        self.root.update_idletasks()
+        self._refresh_active_scroll()
+        self.root.after(150, self._refresh_active_scroll)
 
         report_txt = "\n".join([
             f"Waktu Pemindaian : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
@@ -2868,7 +3027,7 @@ class RemoteControlApp:
             if self.static_specs_loaded_for != device_id:
                 hw_static = self.os_handler.get_static_hardware_specs(device_id)
                 self.static_specs_loaded_for = device_id
-                self.root.after(0, lambda s=hw_static: [
+                self.root.after(0, lambda s=hw_static, d_id=device_id: [
                     self.dashboard_model.set(s["brand_model"]),
                     self.dashboard_chipset.set(s["chipset"]),
                     self.dashboard_abi.set(s["abi"]),
@@ -2881,6 +3040,9 @@ class RemoteControlApp:
                     self.dashboard_density.set(s["density"]),
                     self.dashboard_refresh_rate.set(s["refresh_rate"]),
                     self.dashboard_storage_fs.set(s["fs_type"]),
+                    self.doc_device_context.set(
+                        f"Target Perangkat: {s['brand_model']} ({d_id})"
+                    ) if not self.diagnosis_executed else None,
                 ])
 
             # 2. Ambil seluruh data dinamis dalam 1x panggilan ADB
@@ -2940,35 +3102,50 @@ class RemoteControlApp:
             s_used = max(0, s_tot - mem_map.get("SwapFree", 0))
             swap_pct = (s_used / s_tot * 100.0) if s_tot > 0 else 0.0
 
-            # 6. Parsing Network Speed (/proc/net/dev)
+            # 6. Parsing Network Speed (/proc/net/dev) per-interface agar tidak double-count
             curr = time.monotonic()
             delta = max(0.2, curr - self.prev_net_time)
-            rx = tx = 0
-            ignored_ifaces = ("lo", "dummy0", "sit0", "ip6tnl0", "ip_vti0")
+            iface_bytes = {}
+            ignored_prefixes = (
+                "lo", "dummy", "sit", "ip6tnl", "ip_vti", "p2p",
+                "rmnet_ipa", "v4-", "clat", "tun"
+            )
 
             for line in snap.get("NET", "").splitlines():
                 if ":" in line:
                     iface, data = line.split(":", 1)
                     iface_clean = iface.strip()
-                    if iface_clean not in ignored_ifaces and not iface_clean.startswith("p2p"):
+                    if not iface_clean.startswith(ignored_prefixes):
                         p = data.split()
                         if len(p) >= 9 and p[0].isdigit() and p[8].isdigit():
-                            rx += int(p[0])
-                            tx += int(p[8])
+                            iface_bytes[iface_clean] = (int(p[0]), int(p[8]))
 
-            if self.prev_rx_bytes is not None and self.prev_tx_bytes is not None:
-                diff_rx = (rx - self.prev_rx_bytes) if rx >= self.prev_rx_bytes else rx
-                diff_tx = (tx - self.prev_tx_bytes) if tx >= self.prev_tx_bytes else tx
-                dl_kbps = (diff_rx / delta) / 1024.0
-                ul_kbps = (diff_tx / delta) / 1024.0
-                self.total_session_bytes += (diff_rx + diff_tx)
-            else:
-                dl_kbps = 0.0
-                ul_kbps = 0.0
+            prev_map = getattr(self, "prev_iface_bytes", None)
+            dl_kbps = 0.0
+            ul_kbps = 0.0
+            if prev_map is not None:
+                diff_rx = 0
+                diff_tx = 0
+                for ifc, (rx_now, tx_now) in iface_bytes.items():
+                    # Hanya hitung selisih jika interface sudah ada di siklus sebelumnya
+                    if ifc in prev_map:
+                        rx_old, tx_old = prev_map[ifc]
+                        if rx_now >= rx_old:
+                            diff_rx += (rx_now - rx_old)
+                        if tx_now >= tx_old:
+                            diff_tx += (tx_now - tx_old)
 
-            self.prev_rx_bytes, self.prev_tx_bytes, self.prev_net_time = rx, tx, curr
+                # Filter lonjakan anomali (> 150 MB/s tidak wajar untuk mobile/Wi-Fi HP)
+                max_sane_bytes = int(150 * 1024 * 1024 * delta)
+                if diff_rx <= max_sane_bytes and diff_tx <= max_sane_bytes:
+                    dl_kbps = (diff_rx / delta) / 1024.0
+                    ul_kbps = (diff_tx / delta) / 1024.0
+                    self.total_session_bytes += (diff_rx + diff_tx)
+
+            self.prev_iface_bytes = iface_bytes
+            self.prev_net_time = curr
             session_bytes = self.total_session_bytes
-
+            
             # 7. Parsing Frekuensi CPU, Suhu SoC & Uptime
             cpu_freq_raw = snap.get("CPUFREQ", "").strip()
             cpu_freq_str = f"{int(cpu_freq_raw)/1000.0:.0f} MHz" if cpu_freq_raw.isdigit() else "-"
@@ -3383,6 +3560,8 @@ class RemoteControlApp:
                 self._reset_device_state()
 
             self.root.after(0, _on_disconnect)
+        finally:
+            self.is_polling = False
             
     def _parse_top_snapshot(self, output_top):
         """Helper cepat untuk mem-parsing output section TOP dari snapshot real-time."""
@@ -3935,18 +4114,53 @@ class RemoteControlApp:
                 self.show_error("Gagal", exc)
 
     def push_file(self):
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat HP terlebih dahulu.", parent=self.root)
+            return
         path = filedialog.askopenfilename(parent=self.root)
-        if path:
-            name = os.path.basename(path)
-            dest = self.current_android_path.get().rstrip("/") or "/sdcard/Download"
-            self.run_adb_local(["push", path, f"{dest}/{name}"], timeout=120)
-            self.load_android_files()
+        if not path:
+            return
+        name = os.path.basename(path)
+        dest = self.current_android_path.get().rstrip("/") or "/sdcard/Download"
+        self.status.set(f"📤 Mengirim '{name}' ke HP...")
+
+        def _worker():
+            try:
+                run_adb_cmd(device_id, args=["push", path, f"{dest}/{name}"], timeout=180)
+                self.root.after(0, lambda: [
+                    self.status.set(f"✅ File '{name}' berhasil dikirim ke {dest}."),
+                    self.load_android_files(),
+                    messagebox.showinfo("Berhasil", f"File '{name}' berhasil dikirim ke HP.", parent=self.root),
+                ])
+            except Exception as exc:
+                self.root.after(0, lambda err=exc: self.show_error("Gagal Kirim File", err))
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def install_apk(self):
-        path = filedialog.askopenfilename(filetypes=[("APK", "*.apk")])
-        if path:
-            out = self.run_adb_local(["install", "-r", path], timeout=180)
-            messagebox.showinfo("Instalasi APK", out or "Selesai.", parent=self.root)
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat HP terlebih dahulu.", parent=self.root)
+            return
+        path = filedialog.askopenfilename(filetypes=[("APK", "*.apk")], parent=self.root)
+        if not path:
+            return
+        name = os.path.basename(path)
+        self.status.set(f"📲 Menginstal '{name}' ke HP...")
+
+        def _worker():
+            try:
+                out = run_adb_cmd(device_id, args=["install", "-r", path], timeout=240)
+                self.root.after(0, lambda: [
+                    self.status.set(f"✅ Instalasi '{name}' selesai."),
+                    self.load_packages(),
+                    messagebox.showinfo("Instalasi APK", out or "Instalasi selesai.", parent=self.root),
+                ])
+            except Exception as exc:
+                self.root.after(0, lambda err=exc: self.show_error("Gagal Instal APK", err))
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def load_packages(self):
         device_id = self.device.get().strip()
@@ -4157,16 +4371,24 @@ class RemoteControlApp:
                 if current_dev not in devices:
                     self._reset_device_state()
                     self.device.set(devices[0])
+                    self.doc_device_context.set(f"Target Perangkat: {devices[0]} (Memuat info perangkat...)")
                     self.status.set(f"✅ Terhubung otomatis ke {devices[0]}.")
-                    # Muat ulang data halaman aktif saat ini
                     self.switch_page(getattr(self, "active_page", "Dashboard"))
             else:
                 if current_dev != "" or self.dashboard_model.get() != "-":
                     self.device.set("")
                     self._reset_device_state()
-                if unauthorized:
+                ios_now = detect_ios_devices()
+                self.latest_metrics["ios_devices"] = ios_now
+                if ios_now:
+                    udid = ios_now[0].get("udid", "iOS Device")
+                    self.doc_device_context.set(f"Target Perangkat: iPhone / iOS ({udid})")
+                    self.status.set(f"✅ Perangkat iOS terdeteksi ({udid}).")
+                elif unauthorized:
+                    self.doc_device_context.set("Target Perangkat: Menunggu otorisasi USB Debugging di layar HP...")
                     self.status.set("⚠️ Perangkat belum diotorisasi. Izinkan 'USB Debugging' di layar HP.")
                 else:
+                    self.doc_device_context.set("Target Perangkat: Tidak ada perangkat terhubung...")
                     self.status.set("⚠️ Tidak ada HP terdeteksi. Silakan sambungkan kabel USB.")
         except Exception as exc:
             if not silent:
@@ -4174,6 +4396,7 @@ class RemoteControlApp:
 
     def _reset_device_state(self):
         """Mengosongkan seluruh tampilan data & grafik ketika HP terputus."""
+        self.is_polling = False
         self.static_specs_loaded_for = None
         self.current_fg_pkg = ""
         self.prev_cpu_total = 0
@@ -4184,6 +4407,10 @@ class RemoteControlApp:
         self.last_est_ma = None
         self.prev_rx_bytes = None
         self.prev_tx_bytes = None
+        self.total_session_bytes = 0
+        self.prev_rx_bytes = None
+        self.prev_tx_bytes = None
+        self.prev_iface_bytes = None
         self.total_session_bytes = 0
         self.all_apps_cache.clear()
         self.last_raw_processes.clear()
@@ -4240,6 +4467,35 @@ class RemoteControlApp:
                 chart = getattr(self, chart_name)
                 chart.data = deque([0.0] * chart.data.maxlen, maxlen=chart.data.maxlen)
                 chart.redraw()
+        
+        # Reset halaman Dokter HP ke kondisi awal saat perangkat dicabut
+        self.diagnosis_executed = False
+        self.active_prescriptions.clear()
+        if hasattr(self, "is_diagnosing") and self.is_diagnosing:
+            self._stop_diag_animation(success=False)
+
+        self.doc_health_score.set("Belum Didiagnosa")
+        self.doc_device_context.set("Target Perangkat: Tidak ada perangkat terhubung...")
+        self.doc_verdict_title.set("Siap Melakukan Diagnosa Perangkat")
+        self.doc_verdict_desc.set(
+            "Perangkat terputus. Sambungkan kembali HP via USB (aktifkan USB Debugging), lalu tekan '🩺 Mulai Diagnosa HP Sekarang'."
+        )
+        self.doc_primary_btn_text.set("🩺 Mulai Diagnosa HP Sekarang")
+
+        if hasattr(self, "doc_cards_container"):
+            for child in self.doc_cards_container.winfo_children():
+                child.destroy()
+            self.doc_finding_cards.clear()
+
+        if hasattr(self, "sec_report_box"):
+            self.sec_report_box.configure(state="normal")
+            self.sec_report_box.delete("1.0", "end")
+            self.sec_report_box.configure(state="disabled")
+
+        if hasattr(self, "doc_results_container"):
+            self.doc_results_container.pack_forget()
+
+        self._refresh_active_scroll()
     
     # Handler seleksi seret (drag) & operasi file/backup di File Manager:
     def _on_fm_press_start(self, event):
@@ -4481,10 +4737,18 @@ class RemoteControlApp:
             subprocess.Popen(["scrcpy", "-s", self.device.get(), "--turn-screen-off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def lock_screen(self):
-        self.run_adb_local(["shell", "input", "keyevent", "26"])
+        try:
+            self.run_adb_local(["shell", "input", "keyevent", "26"], timeout=5)
+            self.status.set("🔒 Perintah kunci layar dikirim.")
+        except Exception as exc:
+            self.show_error("Gagal Mengunci Layar", exc)
 
     def wake_screen(self):
-        self.run_adb_local(["shell", "input", "keyevent", "224"])
+        try:
+            self.run_adb_local(["shell", "input", "keyevent", "224"], timeout=5)
+            self.status.set("💡 Perintah bangunkan layar dikirim.")
+        except Exception as exc:
+            self.show_error("Gagal Membangunkan Layar", exc)
 
     def start_timer(self):
         try:
@@ -4520,14 +4784,42 @@ class RemoteControlApp:
         self.timer_job = self.root.after(1000, self._tick_timer)
 
     def toggle_wifi_connection(self):
-        state = simpledialog.askstring("Wi-Fi", "Ketik 'on' untuk menyalakan atau 'off' untuk mematikan Wi-Fi:", parent=self.root)
-        if state and state.strip().lower() in ("on", "off"):
-            self.run_adb_local(["shell", "svc", "wifi", state.strip().lower()], timeout=5)
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat HP terlebih dahulu.", parent=self.root)
+            return
+        state = simpledialog.askstring(
+            "Wi-Fi",
+            "Ketik 'on' untuk menyalakan atau 'off' untuk mematikan Wi-Fi:",
+            parent=self.root,
+        )
+        if state and state.strip().lower() in ("on", "off", "enable", "disable"):
+            try:
+                raw = state.strip().lower()
+                adb_arg = "enable" if raw in ("on", "enable") else "disable"
+                self.run_adb_local(["shell", "svc", "wifi", adb_arg], timeout=5)
+                self.status.set(f"📶 Wi-Fi HP diatur ke {'ON' if adb_arg == 'enable' else 'OFF'}.")
+            except Exception as exc:
+                self.show_error("Gagal Mengubah Wi-Fi", exc)
 
     def toggle_data_connection(self):
-        state = simpledialog.askstring("Paket Data", "Ketik 'on' untuk menyalakan atau 'off' untuk mematikan Paket Data:", parent=self.root)
-        if state and state.strip().lower() in ("on", "off"):
-            self.run_adb_local(["shell", "svc", "data", state.strip().lower()], timeout=5)
+        device_id = self.device.get().strip()
+        if not device_id:
+            messagebox.showwarning("Peringatan", "Pilih perangkat HP terlebih dahulu.", parent=self.root)
+            return
+        state = simpledialog.askstring(
+            "Paket Data",
+            "Ketik 'on' untuk menyalakan atau 'off' untuk mematikan Paket Data:",
+            parent=self.root,
+        )
+        if state and state.strip().lower() in ("on", "off", "enable", "disable"):
+            try:
+                raw = state.strip().lower()
+                adb_arg = "enable" if raw in ("on", "enable") else "disable"
+                self.run_adb_local(["shell", "svc", "data", adb_arg], timeout=5)
+                self.status.set(f"📡 Paket Data HP diatur ke {'ON' if adb_arg == 'enable' else 'OFF'}.")
+            except Exception as exc:
+                self.show_error("Gagal Mengubah Paket Data", exc)
 
     def on_close(self):
         self.stop_timer()
