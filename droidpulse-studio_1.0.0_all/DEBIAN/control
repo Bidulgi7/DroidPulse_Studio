@@ -1,0 +1,11 @@
+Package: droidpulse-studio
+Version: 1.0.0
+Architecture: all
+Maintainer: ayu1102aries@gmail.com
+Uploader : alifianurf22@gmail.com
+Depends: python3, python3-tk, adb
+Recommends: scrcpy
+Description: Android Remote Control & Telemetry Center
+ Aplikasi desktop berbasis Python untuk pemantauan telemetri real-time
+ dan kendali jarak jauh perangkat Android melalui ADB.
+

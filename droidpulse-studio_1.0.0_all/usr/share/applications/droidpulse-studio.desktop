@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=DroidPulse Studio
+Comment=Pemantauan Telemetri & Kendali Jarak Jauh Android via ADB
+Exec=/usr/local/bin/droidpulse-studio
+Icon=phone
+Terminal=false
+Type=Application
+Categories=Utility;Development;

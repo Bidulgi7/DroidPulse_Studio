@@ -6,3 +6,6 @@ venv/
 .idea/
 .vscode/
 .DS_Store
+__pycache__/
+*.pyc
+*.deb
